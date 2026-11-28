@@ -1,7 +1,6 @@
 """Multi-agent workflow for conflict, duplication, and inconsistency detection."""
 
 import asyncio
-import os
 import time
 from pathlib import Path
 from typing import Optional
@@ -9,13 +8,13 @@ from typing import Optional
 from autogen_agentchat.agents import AssistantAgent
 from autogen_agentchat.teams import SelectorGroupChat
 from autogen_agentchat.conditions import TextMentionTermination, MaxMessageTermination
-from autogen_ext.models.openai import OpenAIChatCompletionClient
 
 from ..knowledge.document_loader import DocumentLoader
 from ..knowledge.vector_store import VectorStore
 from ..analysis.duplication_detector import DuplicationDetector
 from ..analysis.conflict_detector import ConflictDetector
 from ..analysis.inconsistency_detector import InconsistencyDetector
+from ..llm import get_api_key, get_autogen_client, get_llm_client, get_model
 
 from .models import AnalysisResult, AgentContribution, AgentMetrics, TokenUsage
 from .prompts import TEAM_SELECTOR_PROMPT
@@ -44,26 +43,21 @@ class ConflictDetectorAgent(
         self,
         persist_directory: Optional[str] = None,
         collection_name: str = "knowledge_base",
-        openai_api_key: Optional[str] = None,
-        model: str = "gpt-4o",
-        embedding_model: str = "text-embedding-3-small",
+        api_key: Optional[str] = None,
+        model: Optional[str] = None,
         similarity_threshold: float = 0.85,
         conflict_confidence_threshold: float = 0.7,
     ):
-        self.api_key = openai_api_key or os.getenv("OPENAI_API_KEY")
-        if not self.api_key:
-            raise ValueError("OpenAI API key is required")
-
-        self.model = model
+        self.api_key = get_api_key(api_key)
+        self.model = model or get_model()
         self.similarity_threshold = similarity_threshold
+        llm_client = get_llm_client(self.api_key)
 
         # Initialize core components
         self.document_loader = DocumentLoader()
         self.vector_store = VectorStore(
             persist_directory=persist_directory,
             collection_name=collection_name,
-            embedding_model=embedding_model,
-            openai_api_key=self.api_key,
         )
         self.duplication_detector = DuplicationDetector(
             vector_store=self.vector_store,
@@ -71,21 +65,18 @@ class ConflictDetectorAgent(
         )
         self.conflict_detector = ConflictDetector(
             vector_store=self.vector_store,
-            openai_api_key=self.api_key,
-            model=model,
+            client=llm_client,
+            model=self.model,
             confidence_threshold=conflict_confidence_threshold,
         )
         self.inconsistency_detector = InconsistencyDetector(
             vector_store=self.vector_store,
-            openai_api_key=self.api_key,
-            model=model,
+            client=llm_client,
+            model=self.model,
         )
 
-        # Initialize model client
-        self.model_client = OpenAIChatCompletionClient(
-            model=model,
-            api_key=self.api_key,
-        )
+        # AutoGen model client (Groq via OpenAI-compatible API)
+        self.model_client = get_autogen_client(self.model, self.api_key)
 
         # Agent instances (lazy initialization via mixins)
         self._orchestrator_agent: Optional[AssistantAgent] = None

@@ -1,9 +1,9 @@
 """Main entry point for the Conflict and Duplication Detection Agent."""
 
 import asyncio
+import logging
 import json
 import os
-import sys
 from pathlib import Path
 from typing import Optional
 
@@ -17,6 +17,7 @@ from dotenv import load_dotenv
 from .agents.conflict_detector_agent import ConflictDetectorAgent
 
 load_dotenv()
+logging.basicConfig(level=logging.WARNING)
 
 app = typer.Typer(
     name="conflict-detector",
@@ -31,7 +32,7 @@ def get_agent(
 ) -> ConflictDetectorAgent:
     """Create and return the agent instance."""
     return ConflictDetectorAgent(
-        persist_directory=persist_dir or os.getenv("CHROMA_PERSIST_DIRECTORY", "./chroma_db"),
+        persist_directory=persist_dir,
         collection_name=collection,
         similarity_threshold=float(os.getenv("SIMILARITY_THRESHOLD", "0.85")),
         conflict_confidence_threshold=float(
@@ -44,10 +45,10 @@ def get_agent(
 def analyse(
     file_path: str = typer.Argument(..., help="Path to the document to analyse"),
     persist_dir: Optional[str] = typer.Option(
-        None, "--persist-dir", "-d", help="ChromaDB persistence directory"
+        None, "--persist-dir", "-d", help="Local Qdrant path (ignored when QDRANT_URL is set)"
     ),
     collection: str = typer.Option(
-        "knowledge_base", "--collection", "-c", help="ChromaDB collection name"
+        "knowledge_base", "--collection", "-c", help="Qdrant collection name"
     ),
     output_json: bool = typer.Option(
         False, "--json", "-j", help="Output results as JSON"
@@ -196,10 +197,10 @@ def analyse(
 def add(
     path: str = typer.Argument(..., help="Path to file or directory to add"),
     persist_dir: Optional[str] = typer.Option(
-        None, "--persist-dir", "-d", help="ChromaDB persistence directory"
+        None, "--persist-dir", "-d", help="Local Qdrant path (ignored when QDRANT_URL is set)"
     ),
     collection: str = typer.Option(
-        "knowledge_base", "--collection", "-c", help="ChromaDB collection name"
+        "knowledge_base", "--collection", "-c", help="Qdrant collection name"
     ),
 ):
     """Add documents to the knowledge base."""
@@ -238,10 +239,10 @@ def search(
     query: str = typer.Argument(..., help="Search query"),
     n_results: int = typer.Option(5, "--results", "-n", help="Number of results"),
     persist_dir: Optional[str] = typer.Option(
-        None, "--persist-dir", "-d", help="ChromaDB persistence directory"
+        None, "--persist-dir", "-d", help="Local Qdrant path (ignored when QDRANT_URL is set)"
     ),
     collection: str = typer.Option(
-        "knowledge_base", "--collection", "-c", help="ChromaDB collection name"
+        "knowledge_base", "--collection", "-c", help="Qdrant collection name"
     ),
 ):
     """Search the knowledge base."""
@@ -273,10 +274,10 @@ def search(
 @app.command()
 def duplications(
     persist_dir: Optional[str] = typer.Option(
-        None, "--persist-dir", "-d", help="ChromaDB persistence directory"
+        None, "--persist-dir", "-d", help="Local Qdrant path (ignored when QDRANT_URL is set)"
     ),
     collection: str = typer.Option(
-        "knowledge_base", "--collection", "-c", help="ChromaDB collection name"
+        "knowledge_base", "--collection", "-c", help="Qdrant collection name"
     ),
     within_document: bool = typer.Option(
         False, "--within", "-w", help="Check duplications within same document"
@@ -330,10 +331,10 @@ def duplications(
 def conflicts(
     topic: str = typer.Argument(..., help="Topic to check for conflicts"),
     persist_dir: Optional[str] = typer.Option(
-        None, "--persist-dir", "-d", help="ChromaDB persistence directory"
+        None, "--persist-dir", "-d", help="Local Qdrant path (ignored when QDRANT_URL is set)"
     ),
     collection: str = typer.Option(
-        "knowledge_base", "--collection", "-c", help="ChromaDB collection name"
+        "knowledge_base", "--collection", "-c", help="Qdrant collection name"
     ),
     output_json: bool = typer.Option(
         False, "--json", "-j", help="Output results as JSON"
@@ -403,10 +404,10 @@ def conflicts(
 @app.command()
 def clear(
     persist_dir: Optional[str] = typer.Option(
-        None, "--persist-dir", "-d", help="ChromaDB persistence directory"
+        None, "--persist-dir", "-d", help="Local Qdrant path (ignored when QDRANT_URL is set)"
     ),
     collection: str = typer.Option(
-        "knowledge_base", "--collection", "-c", help="ChromaDB collection name"
+        "knowledge_base", "--collection", "-c", help="Qdrant collection name"
     ),
     force: bool = typer.Option(
         False, "--force", "-f", help="Skip confirmation"
@@ -630,10 +631,10 @@ def _display_chunks_table(items: list, title: str = "Results") -> None:
 @app.command()
 def chat(
     persist_dir: Optional[str] = typer.Option(
-        None, "--persist-dir", "-d", help="ChromaDB persistence directory"
+        None, "--persist-dir", "-d", help="Local Qdrant path (ignored when QDRANT_URL is set)"
     ),
     collection: str = typer.Option(
-        "knowledge_base", "--collection", "-c", help="ChromaDB collection name"
+        "knowledge_base", "--collection", "-c", help="Qdrant collection name"
     ),
 ):
     """Start an interactive chat session with the agent."""
@@ -680,10 +681,10 @@ def chat(
 @app.command()
 def info(
     persist_dir: Optional[str] = typer.Option(
-        None, "--persist-dir", "-d", help="ChromaDB persistence directory"
+        None, "--persist-dir", "-d", help="Local Qdrant path (ignored when QDRANT_URL is set)"
     ),
     collection: str = typer.Option(
-        "knowledge_base", "--collection", "-c", help="ChromaDB collection name"
+        "knowledge_base", "--collection", "-c", help="Qdrant collection name"
     ),
 ):
     """Show information about the knowledge base."""
@@ -693,7 +694,7 @@ def info(
     table.add_column("Property", style="cyan")
     table.add_column("Value", style="green")
 
-    table.add_row("Persistence Directory", persist_dir or os.getenv("CHROMA_PERSIST_DIRECTORY", "./chroma_db"))
+    table.add_row("Vector Store", agent.vector_store.location)
     table.add_row("Collection Name", collection)
     table.add_row("Total Chunks", str(agent.knowledge_base_count))
 

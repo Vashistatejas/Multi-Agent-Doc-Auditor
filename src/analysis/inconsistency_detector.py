@@ -1,11 +1,12 @@
 """Inconsistency detection for document guidance analysis."""
 
-import os
 from dataclasses import dataclass
 from typing import Optional
 from enum import Enum
 
 from openai import OpenAI
+
+from ..llm import get_llm_client, get_model, json_completion
 
 from ..knowledge.document_loader import DocumentChunk
 from ..knowledge.vector_store import VectorStore
@@ -93,19 +94,15 @@ class InconsistencyDetector:
     def __init__(
         self,
         vector_store: VectorStore,
-        openai_api_key: Optional[str] = None,
-        model: str = "gpt-4o",
+        client: Optional[OpenAI] = None,
+        model: Optional[str] = None,
         confidence_threshold: float = 0.6,
     ):
         self.vector_store = vector_store
-        self.model = model
+        self.model = model or get_model()
         self.confidence_threshold = confidence_threshold
 
-        api_key = openai_api_key or os.getenv("OPENAI_API_KEY")
-        if not api_key:
-            raise ValueError("OpenAI API key is required")
-
-        self.client = OpenAI(api_key=api_key)
+        self.client = client or get_llm_client()
 
         # Token usage tracking
         self.total_tokens_used = {
@@ -190,22 +187,12 @@ class InconsistencyDetector:
         prompt = INCONSISTENCY_ANALYSIS_PROMPT.format(passages=passages_text)
 
         try:
-            response = self.client.chat.completions.create(
-                model=self.model,
-                messages=[{"role": "user", "content": prompt}],
-                response_format={"type": "json_object"},
-                temperature=0.1,
-            )
+            result, usage = json_completion(self.client, self.model, prompt)
 
-            # Track token usage
-            if response.usage:
-                self.total_tokens_used['prompt_tokens'] += response.usage.prompt_tokens
-                self.total_tokens_used['completion_tokens'] += response.usage.completion_tokens
-                self.total_tokens_used['total_tokens'] += response.usage.total_tokens
+            # Track token usage (cache hits report 0 tokens)
+            for k in self.total_tokens_used:
+                self.total_tokens_used[k] += usage.get(k, 0)
 
-            import json
-
-            result = json.loads(response.choices[0].message.content)
             inconsistencies_data = result.get("inconsistencies", [])
 
             inconsistencies = []

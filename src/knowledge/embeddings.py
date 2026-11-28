@@ -1,0 +1,89 @@
+"""Embedding providers.
+
+Groq serves chat models only, so embeddings come from a separate managed
+endpoint: Hugging Face Inference with BAAI/bge-small-en-v1.5 (384 dims), the
+BGE family named in the project report.
+
+EMBEDDING_PROVIDER=hash gives a deterministic offline embedder for tests and CI.
+It has no semantic meaning; never use it for real analysis.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import math
+import os
+import re
+import time
+from typing import Protocol
+
+import httpx
+
+DEFAULT_HF_MODEL = "BAAI/bge-small-en-v1.5"
+HF_ROUTER = "https://router.huggingface.co/hf-inference/models/{model}/pipeline/feature-extraction"
+
+
+class Embedder(Protocol):
+    dimension: int
+    name: str
+
+    def embed(self, texts: list[str]) -> list[list[float]]: ...
+
+
+class HuggingFaceEmbedder:
+    def __init__(self, model: str | None = None, token: str | None = None, batch_size: int = 32):
+        self.name = model or os.getenv("HF_EMBEDDING_MODEL", DEFAULT_HF_MODEL)
+        self.token = token or os.getenv("HF_TOKEN")
+        if not self.token:
+            raise ValueError("HF_TOKEN is required for Hugging Face embeddings.")
+        self.url = os.getenv("HF_EMBEDDING_URL") or HF_ROUTER.format(model=self.name)
+        self.dimension = int(os.getenv("EMBEDDING_DIM", "384"))
+        self.batch_size = batch_size
+
+    def _post(self, batch: list[str]) -> list[list[float]]:
+        for attempt in range(5):
+            resp = httpx.post(
+                self.url,
+                headers={"Authorization": f"Bearer {self.token}"},
+                json={"inputs": batch, "options": {"wait_for_model": True}},
+                timeout=60,
+            )
+            # 503 = model cold-starting, 429 = rate limited: back off and retry.
+            if resp.status_code in (429, 503) and attempt < 4:
+                time.sleep(2**attempt)
+                continue
+            resp.raise_for_status()
+            return resp.json()
+        raise RuntimeError("unreachable")
+
+    def embed(self, texts: list[str]) -> list[list[float]]:
+        vectors: list[list[float]] = []
+        for i in range(0, len(texts), self.batch_size):
+            vectors.extend(self._post(texts[i : i + self.batch_size]))
+        return vectors
+
+
+class HashEmbedder:
+    """Bag-of-words hashing embedder; offline, deterministic, test-only."""
+
+    def __init__(self, dimension: int = 384):
+        self.dimension = dimension
+        self.name = "hash"
+
+    def embed(self, texts: list[str]) -> list[list[float]]:
+        out = []
+        for text in texts:
+            vec = [0.0] * self.dimension
+            for token in re.findall(r"[a-z0-9]+", text.lower()):
+                h = int(hashlib.md5(token.encode()).hexdigest(), 16)
+                vec[h % self.dimension] += 1.0
+            norm = math.sqrt(sum(v * v for v in vec)) or 1.0
+            out.append([v / norm for v in vec])
+        return out
+
+
+def get_embedder() -> Embedder:
+    provider = os.getenv("EMBEDDING_PROVIDER", "huggingface").lower()
+    if provider == "hash":
+        return HashEmbedder(int(os.getenv("EMBEDDING_DIM", "384")))
+    return HuggingFaceEmbedder()

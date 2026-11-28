@@ -1,7 +1,6 @@
 """Data models for the multi-agent analysis system."""
 
 from dataclasses import dataclass, field
-from typing import Optional
 
 from ..analysis.duplication_detector import Duplication
 from ..analysis.conflict_detector import Conflict

@@ -1,0 +1,9 @@
+tests/
+test_docs/
+qdrant_local/
+chroma_db/
+*.egg-info/
+*.png
+.env
+.venv/
+venv/

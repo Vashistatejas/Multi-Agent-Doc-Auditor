@@ -1,7 +1,6 @@
 """Duplication detection using semantic similarity."""
 
 from dataclasses import dataclass
-from typing import Optional
 
 from ..knowledge.document_loader import DocumentChunk
 from ..knowledge.vector_store import VectorStore, SearchResult

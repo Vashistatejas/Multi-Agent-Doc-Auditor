@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Document Auditor</title>
+<style>
+  :root {
+    --bg: #f7f7f5; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6b66; --line: #e3e2dd;
+    --accent: #2f5bd3; --ok: #1f7a4d; --warn: #b26a00; --bad: #b3261e;
+    --chip: #efeee9; --code: #f2f1ec;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #151514; --panel: #1e1e1c; --ink: #ecebe6; --muted: #9b9a94; --line: #33322f;
+      --accent: #7c9cf0; --ok: #5cc28f; --warn: #e3a646; --bad: #ef7a72; --chip: #2a2a27; --code: #262624;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { padding: 20px 16px 8px; max-width: 1100px; margin: 0 auto; }
+  h1 { font-size: 22px; margin: 0; }
+  header p { margin: 4px 0 0; color: var(--muted); }
+  main { max-width: 1100px; margin: 0 auto; padding: 8px 16px 48px; display: grid; gap: 16px; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+  h2 { font-size: 15px; margin: 0 0 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  input[type=text], input[type=password] { flex: 1; min-width: 180px; padding: 8px 10px; border: 1px solid var(--line);
+         border-radius: 6px; background: var(--bg); color: var(--ink); font: inherit; }
+  button { padding: 8px 14px; border-radius: 6px; border: 1px solid var(--line); background: var(--chip);
+           color: var(--ink); font: inherit; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:disabled { opacity: .5; cursor: default; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip { background: var(--chip); border-radius: 999px; padding: 2px 10px; font-size: 13px; }
+  .chip.ok::before, .chip.bad::before, .chip.off::before { content: "●"; margin-right: 5px; }
+  .chip.ok::before { color: var(--ok); } .chip.bad::before { color: var(--bad); } .chip.off::before { color: var(--muted); }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 500; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .table-wrap { overflow-x: auto; }
+  a { color: var(--accent); }
+  .muted { color: var(--muted); }
+  .finding { border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin-top: 10px; }
+  .finding.accepted { border-left: 4px solid var(--ok); }
+  .finding.dismissed { border-left: 4px solid var(--muted); opacity: .7; }
+  .finding header { padding: 0; margin: 0 0 6px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; max-width: none; }
+  .sev-critical, .sev-high { color: var(--bad); font-weight: 600; }
+  .sev-medium { color: var(--warn); font-weight: 600; }
+  .sev-low { color: var(--ok); font-weight: 600; }
+  .evidence { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0; }
+  @media (max-width: 700px) { .evidence { grid-template-columns: 1fr; } }
+  .evidence div { background: var(--code); border-radius: 6px; padding: 8px; font-size: 13px; }
+  .evidence b { display: block; font-size: 12px; color: var(--muted); font-weight: 500; margin-bottom: 4px; word-break: break-all; }
+  #status { min-height: 1.5em; }
+  .err { color: var(--bad); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Multi-Agent Document Auditor</h1>
+  <p>Upload a policy document. Agents check it against the knowledge base for duplications, conflicts and inconsistencies, then you review each finding.</p>
+</header>
+<main>
+  <section>
+    <h2>System status</h2>
+    <div class="chips" id="health"><span class="chip off">checking…</span></div>
+  </section>
+
+  <section>
+    <h2>Upload &amp; analyse</h2>
+    <div class="row" id="keyRow" hidden>
+      <input type="password" id="apiKey" placeholder="API key (needed to upload and review)" autocomplete="off">
+    </div>
+    <div class="row" style="margin-top:8px">
+      <input type="file" id="file" accept=".pdf,.docx,.html,.htm">
+      <button class="primary" id="uploadBtn">Upload &amp; analyse</button>
+    </div>
+    <p id="status" class="muted"></p>
+  </section>
+
+  <section>
+    <h2>Documents</h2>
+    <div class="table-wrap"><table id="docs"><thead><tr><th>File</th><th>Uploaded</th><th>Status</th><th></th></tr></thead><tbody></tbody></table></div>
+  </section>
+
+  <section id="runSection" hidden>
+    <h2>Analysis run</h2>
+    <div id="runHead"></div>
+    <div class="table-wrap" style="margin-top:12px"><table id="agents"><thead><tr>
+      <th>Agent</th><th>Summary</th><th class="num">Found</th><th class="num">Network ms</th><th class="num">Calc ms</th><th class="num">Tokens</th>
+    </tr></thead><tbody></tbody></table></div>
+    <div id="findings"></div>
+  </section>
+
+  <section>
+    <h2>Search knowledge base</h2>
+    <div class="row">
+      <input type="text" id="query" placeholder="e.g. penalty notice fines">
+      <button id="searchBtn">Search</button>
+    </div>
+    <div id="results"></div>
+  </section>
+</main>
+
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const base = (p) => String(p || '').split(/[\\/]/).pop();
+let pollTimer = null;
+
+function apiKey() { return $('apiKey').value.trim(); }
+try { $('apiKey').value = localStorage.getItem('auditorKey') || ''; } catch {}
+$('apiKey').addEventListener('change', () => { try { localStorage.setItem('auditorKey', apiKey()); } catch {} });
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, {
+    ...opts,
+    headers: { 'content-type': 'application/json', 'x-api-key': apiKey(), ...(opts.headers || {}) },
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+async function loadHealth() {
+  try {
+    const res = await fetch('/api/health');
+    const h = await res.json();
+    const chips = Object.entries(h.checks).map(([k, v]) => {
+      const cls = v === true || v === 'configured' ? 'ok' : v === false ? 'bad' : 'off';
+      return `<span class="chip ${cls}" title="${esc(String(v))}">${esc(k.replace('_', ' '))}</span>`;
+    });
+    chips.push(`<span class="chip">model: ${esc(h.model)}</span>`);
+    chips.push(`<span class="chip">${esc(h.environment)} · ${esc(h.region)}${h.commit ? ' · ' + esc(h.commit) : ''}</span>`);
+    $('health').innerHTML = chips.join('');
+  } catch (e) {
+    $('health').innerHTML = `<span class="chip bad">API unreachable</span>`;
+  }
+}
+
+async function loadConfig() {
+  try {
+    const c = await api('/api/config');
+    $('keyRow').hidden = !c.requires_api_key;
+    if (c.uploads !== 'blob') {
+      $('uploadBtn').disabled = true;
+      $('status').textContent = 'Uploads are off: connect a Vercel Blob store (BLOB_READ_WRITE_TOKEN).';
+    }
+  } catch {}
+}
+
+async function loadDocs() {
+  try {
+    const { documents } = await api('/api/documents');
+    $('docs').tBodies[0].innerHTML = documents.length ? documents.map((d) => `
+      <tr><td>${esc(d.filename)}</td>
+          <td class="muted">${new Date(d.created_at).toLocaleString()}</td>
+          <td>${esc(d.latest_status || '-')}</td>
+          <td>${d.latest_run_id ? `<a href="#" data-run="${esc(d.latest_run_id)}">open</a>` : ''}</td></tr>`).join('')
+      : '<tr><td colspan="4" class="muted">No documents yet.</td></tr>';
+  } catch (e) {
+    $('docs').tBodies[0].innerHTML = `<tr><td colspan="4" class="muted">${esc(e.message)}</td></tr>`;
+  }
+}
+$('docs').addEventListener('click', (e) => {
+  const id = e.target.dataset?.run;
+  if (id) { e.preventDefault(); showRun(id); }
+});
+
+$('uploadBtn').addEventListener('click', async () => {
+  const file = $('file').files[0];
+  if (!file) { $('status').textContent = 'Choose a file first.'; return; }
+  $('uploadBtn').disabled = true;
+  $('status').className = 'muted';
+  try {
+    $('status').textContent = 'Uploading straight to the Blob bucket…';
+    const { upload } = await import('https://esm.sh/@vercel/blob@2.9.0/client');
+    const blob = await upload(file.name, file, {
+      access: 'public',
+      handleUploadUrl: '/api/blob-upload',
+      clientPayload: JSON.stringify({ apiKey: apiKey() }),
+    });
+    $('status').textContent = 'Uploaded. Queuing analysis…';
+    const r = await api('/api/documents', {
+      method: 'POST',
+      body: JSON.stringify({ filename: file.name, blob_url: blob.url, content_type: file.type, size_bytes: file.size }),
+    });
+    $('status').textContent = r.mode === 'queued'
+      ? 'Queued. Agents are working; this page updates by itself.'
+      : 'Analysis finished.';
+    await loadDocs();
+    showRun(r.run_id);
+  } catch (e) {
+    $('status').className = 'err';
+    $('status').textContent = e.message;
+  } finally {
+    $('uploadBtn').disabled = false;
+  }
+});
+
+async function showRun(runId) {
+  clearTimeout(pollTimer);
+  $('runSection').hidden = false;
+  let run;
+  try { run = await api(`/api/runs/${runId}`); }
+  catch (e) { $('runHead').innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
+
+  const s = run.summary || {};
+  $('runHead').innerHTML = `
+    <div class="row"><strong>${esc(run.filename)}</strong>
+      <span class="chip">${esc(run.status)}</span>
+      <span class="chip">model: ${esc(run.model || '-')}</span>
+      ${run.report_url ? `<a href="${esc(run.report_url)}" target="_blank" rel="noopener">JSON report</a>` : ''}</div>
+    ${run.error ? `<p class="err">${esc(run.error)}</p>` : ''}
+    ${run.status === 'completed' ? `<p class="muted">${s.total_chunks ?? 0} chunks · ${s.duplications_found ?? 0} duplications · ${s.conflicts_found ?? 0} conflicts · ${s.inconsistencies_found ?? 0} inconsistencies</p>` : ''}`;
+
+  $('agents').tBodies[0].innerHTML = (run.agents || []).map((a) => `
+    <tr><td>${esc(a.agent_name)}</td><td>${esc(a.one_liner)}</td>
+      <td class="num">${a.items_found ?? '-'}</td><td class="num">${Math.round(a.network_ms || 0)}</td>
+      <td class="num">${Math.round(a.calculation_ms || 0)}</td><td class="num">${a.total_tokens ?? 0}</td></tr>`).join('');
+
+  $('findings').innerHTML = (run.findings || []).map(renderFinding).join('')
+    || (run.status === 'completed' ? '<p class="muted">No findings for this document.</p>' : '');
+
+  if (run.status === 'queued' || run.status === 'running') {
+    pollTimer = setTimeout(() => showRun(runId), 4000);
+  } else {
+    loadDocs();
+  }
+}
+
+function renderFinding(f) {
+  const ev = f.evidence || {};
+  const side = (x, label) => x ? `<div><b>${label}: ${esc(base(x.source_file))}${x.section_title ? ' → ' + esc(x.section_title) : ''}</b>${esc(x.content)}</div>` : '';
+  return `
+  <div class="finding ${esc(f.review_status)}" data-id="${esc(f.id)}">
+    <header>
+      <strong>${esc(f.kind)}</strong>
+      <span class="chip">${esc(f.finding_type || '')}</span>
+      ${f.severity ? `<span class="sev-${esc(f.severity)}">${esc(f.severity.toUpperCase())}</span>` : ''}
+      ${f.confidence != null ? `<span class="muted">${Math.round(f.confidence * 100)}%</span>` : ''}
+      <span class="muted">· ${esc(f.review_status)}</span>
+    </header>
+    <div>${esc(f.description)}</div>
+    ${ev.a || ev.b ? `<div class="evidence">${side(ev.a, 'A')}${side(ev.b, 'B')}</div>` : ''}
+    ${f.recommendation ? `<div class="muted">Suggestion: ${esc(f.recommendation)}</div>` : ''}
+    <div class="row" style="margin-top:8px">
+      <button data-decision="accepted">Accept</button>
+      <button data-decision="dismissed">Dismiss</button>
+    </div>
+  </div>`;
+}
+
+$('findings').addEventListener('click', async (e) => {
+  const decision = e.target.dataset?.decision;
+  if (!decision) return;
+  const card = e.target.closest('.finding');
+  try {
+    const row = await api(`/api/findings/${card.dataset.id}`, { method: 'PATCH', body: JSON.stringify({ decision }) });
+    card.className = `finding ${row.review_status}`;
+    card.querySelector('header .muted:last-child').textContent = `· ${row.review_status}`;
+  } catch (err) { alert(err.message); }
+});
+
+$('searchBtn').addEventListener('click', async () => {
+  const query = $('query').value.trim();
+  if (!query) return;
+  $('results').innerHTML = '<p class="muted">Searching…</p>';
+  try {
+    const { results } = await api('/api/search', { method: 'POST', body: JSON.stringify({ query, n_results: 5 }) });
+    $('results').innerHTML = results.length ? results.map((r) => `
+      <div class="finding"><header><strong>${esc(base(r.source_file))}</strong>
+        <span class="muted">${Math.round(r.similarity_score * 100)}% match</span>
+        ${r.section_title ? `<span class="chip">${esc(r.section_title)}</span>` : ''}</header>
+        <div>${esc(r.content.slice(0, 400))}${r.content.length > 400 ? '…' : ''}</div></div>`).join('')
+      : '<p class="muted">No results. Upload some documents first.</p>';
+  } catch (e) { $('results').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+});
+
+loadHealth(); loadConfig(); loadDocs();
+</script>
+</body>
+</html>

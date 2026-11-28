@@ -7,6 +7,8 @@ from enum import Enum
 
 from openai import OpenAI
 
+from ..llm import get_llm_client, get_model, json_completion
+
 from ..knowledge.document_loader import DocumentChunk
 from ..knowledge.vector_store import VectorStore, SearchResult
 
@@ -105,19 +107,15 @@ class ConflictDetector:
     def __init__(
         self,
         vector_store: VectorStore,
-        openai_api_key: Optional[str] = None,
-        model: str = "gpt-4o",
+        client: Optional[OpenAI] = None,
+        model: Optional[str] = None,
         confidence_threshold: float = 0.7,
     ):
         self.vector_store = vector_store
-        self.model = model
+        self.model = model or get_model()
         self.confidence_threshold = confidence_threshold
 
-        api_key = openai_api_key or os.getenv("OPENAI_API_KEY")
-        if not api_key:
-            raise ValueError("OpenAI API key is required")
-
-        self.client = OpenAI(api_key=api_key)
+        self.client = client or get_llm_client()
 
         # Token usage tracking
         self.total_tokens_used = {
@@ -143,8 +141,13 @@ class ConflictDetector:
         """Detect conflicts between chunks and the knowledge base."""
         conflicts = []
         analysed_pairs = set()
+        # Bound LLM calls per run so a request fits in a serverless time limit
+        # and the Groq free-tier quota (cloud principle: cost control).
+        max_pairs = int(os.getenv("MAX_CONFLICT_PAIRS", "40"))
 
         for chunk in chunks:
+            if len(analysed_pairs) >= max_pairs:
+                break
             similar_chunks = self.vector_store.find_similar_chunks(
                 chunk=chunk,
                 n_results=n_candidates,
@@ -157,7 +160,7 @@ class ConflictDetector:
 
             for candidate in candidates:
                 pair_key = tuple(sorted([chunk.chunk_id, candidate.chunk_id]))
-                if pair_key in analysed_pairs:
+                if pair_key in analysed_pairs or len(analysed_pairs) >= max_pairs:
                     continue
                 analysed_pairs.add(pair_key)
 
@@ -188,22 +191,12 @@ class ConflictDetector:
         )
 
         try:
-            response = self.client.chat.completions.create(
-                model=self.model,
-                messages=[{"role": "user", "content": prompt}],
-                response_format={"type": "json_object"},
-                temperature=0.1,
-            )
+            result, usage = json_completion(self.client, self.model, prompt)
 
-            # Track token usage
-            if response.usage:
-                self.total_tokens_used['prompt_tokens'] += response.usage.prompt_tokens
-                self.total_tokens_used['completion_tokens'] += response.usage.completion_tokens
-                self.total_tokens_used['total_tokens'] += response.usage.total_tokens
+            # Track token usage (cache hits report 0 tokens)
+            for k in self.total_tokens_used:
+                self.total_tokens_used[k] += usage.get(k, 0)
 
-            import json
-
-            result = json.loads(response.choices[0].message.content)
 
             if not result.get("has_conflict", False):
                 return None

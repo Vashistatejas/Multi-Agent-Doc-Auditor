@@ -219,3 +219,8 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Local vector store / Vercel / Node
+qdrant_local/
+.vercel/
+node_modules/

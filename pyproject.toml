@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "conflict-duplication-detector"
 version = "0.1.0"
-description = "Detect conflicts, duplications, and inconsistencies in documents using AI"
+description = "Cloud-native multi-agent document auditor (Groq, Qdrant, Neon, Vercel)"
 readme = "README.md"
 license = {text = "MIT"}
 requires-python = ">=3.10"
@@ -24,7 +24,10 @@ classifiers = [
 dependencies = [
     "autogen-agentchat>=0.4.0",
     "autogen-ext[openai]>=0.4.0",
-    "chromadb>=0.5.0",
+    "qdrant-client>=1.12.0",
+    "fastapi>=0.115.0",
+    "psycopg[binary]>=3.2.0",
+    "httpx>=0.27.0",
     "openai>=1.50.0",
     "python-docx>=1.1.0",
     "pymupdf>=1.24.0",
@@ -39,6 +42,8 @@ dependencies = [
 dev = [
     "pytest>=8.0.0",
     "pytest-asyncio>=0.24.0",
+    "uvicorn>=0.30.0",
+    "ruff>=0.6.0",
 ]
 
 [project.scripts]
@@ -47,3 +52,11 @@ conflict-detector = "src.main:main"
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["src*"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F"]
+ignore = ["E501"]
