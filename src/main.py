@@ -24,6 +24,8 @@ app = typer.Typer(
     help="Detect conflicts, duplications, and inconsistencies in documents.",
 )
 console = Console()
+# Spinners go to stderr so `--json` output on stdout stays machine-readable.
+progress_console = Console(stderr=True)
 
 
 def get_agent(
@@ -63,7 +65,7 @@ def analyse(
     with Progress(
         SpinnerColumn(),
         TextColumn("[progress.description]{task.description}"),
-        console=console,
+        console=progress_console,
     ) as progress:
         progress.add_task("Analyzing document...", total=None)
 
@@ -212,7 +214,7 @@ def add(
     with Progress(
         SpinnerColumn(),
         TextColumn("[progress.description]{task.description}"),
-        console=console,
+        console=progress_console,
     ) as progress:
         progress.add_task("Adding to knowledge base...", total=None)
 
@@ -290,7 +292,7 @@ def duplications(
     with Progress(
         SpinnerColumn(),
         TextColumn("[progress.description]{task.description}"),
-        console=console,
+        console=progress_console,
     ) as progress:
         progress.add_task("Finding duplications...", total=None)
 
@@ -344,7 +346,7 @@ def conflicts(
     with Progress(
         SpinnerColumn(),
         TextColumn("[progress.description]{task.description}"),
-        console=console,
+        console=progress_console,
     ) as progress:
         progress.add_task("Checking for conflicts...", total=None)
 

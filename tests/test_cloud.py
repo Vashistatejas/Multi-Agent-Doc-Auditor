@@ -123,3 +123,19 @@ def test_rate_limit_returns_429(client, monkeypatch):
     monkeypatch.setattr(cache, "rate_limit", lambda *a, **k: (False, 0))
     r = client.post("/api/search", json={"query": "penalty"})
     assert r.status_code == 429
+
+
+def test_empty_summaries_are_json_serialisable():
+    from qdrant_client import QdrantClient
+
+    from src.analysis.conflict_detector import ConflictDetector
+    from src.analysis.duplication_detector import DuplicationDetector
+    from src.analysis.inconsistency_detector import InconsistencyDetector
+    from src.knowledge.embeddings import HashEmbedder
+    from src.knowledge.vector_store import VectorStore
+
+    vs = VectorStore(collection_name="s", embedder=HashEmbedder(16), client=QdrantClient(":memory:"))
+    fake = SimpleNamespace()
+    json.dumps(DuplicationDetector(vector_store=vs).get_duplication_summary([]))
+    json.dumps(ConflictDetector(vector_store=vs, client=fake, model="m").get_conflict_summary([]))
+    json.dumps(InconsistencyDetector(vector_store=vs, client=fake, model="m").get_inconsistency_summary([]))

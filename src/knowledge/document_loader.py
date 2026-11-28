@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from typing import Optional
 import hashlib
 
-import fitz  # PyMuPDF
+import pymupdf as fitz  # PyMuPDF
 from docx import Document
 from bs4 import BeautifulSoup
 

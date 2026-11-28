@@ -39,7 +39,7 @@ flowchart LR
     W -- download --> B
     W -- embeddings --> H[Hugging Face<br/>bge-small-en-v1.5]
     W -- vectors --> V[(Qdrant Cloud<br/>vector DB)]
-    W -- agents --> G[Groq<br/>llama-3.3-70b]
+    W -- agents --> G[Groq<br/>gpt-oss-120b]
     W -- cache --> R[(Upstash Redis)]
     W -- findings, metrics --> P[(Neon Postgres)]
     W -- JSON report --> B
@@ -108,7 +108,7 @@ flowchart LR
 
 | Package | Description |
 |---------|-------------|
-| [Groq](https://console.groq.com/docs) | `llama-3.3-70b-versatile` for conflict analysis and agent reasoning (JSON mode, tool calling) |
+| [Groq](https://console.groq.com/docs) | `openai/gpt-oss-120b` for conflict analysis and agent reasoning (JSON mode, tool calling) |
 | [Hugging Face Inference](https://huggingface.co/BAAI/bge-small-en-v1.5) | `BAAI/bge-small-en-v1.5` sentence embeddings (Groq has no embeddings API) |
 
 ### Vector Database
@@ -378,7 +378,7 @@ flowchart TB
 
     subgraph OpenAI["☁️ Model APIs"]
         EMB_API["Hugging Face<br/>(bge-small-en-v1.5)"]
-        CHAT_API["Groq<br/>(llama-3.3-70b)"]
+        CHAT_API["Groq<br/>(gpt-oss-120b)"]
     end
 
     subgraph Output["📊 Output"]
@@ -432,7 +432,7 @@ sequenceDiagram
     participant CA as ConflictAgent
     participant IA as InconsistencyAgent
     participant V as Vector Store
-    participant LLM as Groq Llama 3.3
+    participant LLM as Groq gpt-oss-120b
 
     U->>CLI: Analyse document
     CLI->>O: Start analysis
@@ -520,7 +520,7 @@ Environment variables (`.env` locally, project settings on Vercel). See `.env.ex
 | Variable | Description | Default |
 |----------|-------------|---------|
 | `GROQ_API_KEY` | Groq API key | Required |
-| `GROQ_MODEL` | Chat model | `llama-3.3-70b-versatile` |
+| `GROQ_MODEL` | Chat model | `openai/gpt-oss-120b` |
 | `HF_TOKEN` | Hugging Face token for embeddings | Required |
 | `HF_EMBEDDING_MODEL` | Embedding model | `BAAI/bge-small-en-v1.5` |
 | `QDRANT_URL` / `QDRANT_API_KEY` | Qdrant Cloud cluster | local `./qdrant_local` |

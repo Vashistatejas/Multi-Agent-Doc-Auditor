@@ -154,6 +154,7 @@ class DuplicationDetector:
         }
 
         if not duplications:
+            summary["affected_documents"] = []
             return summary
 
         for dup in duplications:

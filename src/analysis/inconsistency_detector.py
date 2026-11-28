@@ -250,6 +250,7 @@ class InconsistencyDetector:
         }
 
         if not inconsistencies:
+            summary["affected_documents"] = []
             return summary
 
         for inc in inconsistencies:

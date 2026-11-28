@@ -240,6 +240,7 @@ class ConflictDetector:
         }
 
         if not conflicts:
+            summary["affected_documents"] = []
             return summary
 
         for conflict in conflicts:
