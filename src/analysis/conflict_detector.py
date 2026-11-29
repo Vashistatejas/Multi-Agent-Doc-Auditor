@@ -211,9 +211,9 @@ class ConflictDetector:
     ) -> Optional[Conflict]:
         """Use LLM to analyse potential conflict between two chunks."""
         prompt = CONFLICT_ANALYSIS_PROMPT.format(
-            source_a=chunk_a.source_file,
+            source_a=os.path.basename(chunk_a.source_file),
             content_a=chunk_a.content,
-            source_b=chunk_b.source_file,
+            source_b=os.path.basename(chunk_b.source_file),
             content_b=chunk_b.content,
         )
 

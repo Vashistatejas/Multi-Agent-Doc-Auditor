@@ -1,5 +1,6 @@
 """Inconsistency detection for document guidance analysis."""
 
+import os
 from dataclasses import dataclass
 from typing import Optional
 from enum import Enum
@@ -179,7 +180,8 @@ class InconsistencyDetector:
         """Use LLM to analyse chunks for inconsistencies."""
         passages_text = ""
         for i, chunk in enumerate(chunk_dicts):
-            passages_text += f"\n[Passage {i}] From: {chunk['source_file']}"
+            # File name only: keeps prompts (and cache keys) stable across runs.
+            passages_text += f"\n[Passage {i}] From: {os.path.basename(chunk['source_file'])}"
             if chunk.get("section_title"):
                 passages_text += f" - Section: {chunk['section_title']}"
             passages_text += f"\n{chunk['content']}\n"

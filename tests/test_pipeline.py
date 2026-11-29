@@ -97,3 +97,18 @@ def test_embeddings_are_cached(monkeypatch):
 
     assert posted == [["a", "b"], ["c"]]
     assert embeddings.stats == {"texts": 5, "cache_hits": 2, "calls": 2}
+
+
+def test_prompts_do_not_depend_on_temp_paths(store, monkeypatch):
+    a1 = DocumentChunk(content="Fine is 60 pounds.", document_id="d", chunk_id="d_0", source_file="/tmp/auditor/run1/p.docx")
+    a2 = DocumentChunk(content="Fine is 60 pounds.", document_id="d", chunk_id="d_0", source_file="/tmp/auditor/run2/p.docx")
+    from src.knowledge.vector_store import SearchResult
+
+    b = SearchResult(chunk_id="d_1", document_id="d", content="Fine is 80 pounds.", source_file="/tmp/auditor/run9/p.docx", similarity_score=0.9)
+    client, calls = fake_llm(False)
+    det = ConflictDetector(vector_store=store, client=client, model="m")
+    monkeypatch.setattr(cache, "get_json", lambda k: None)  # always miss: count real calls
+    det._analyse_conflict(a1, b)
+    det._analyse_conflict(a2, b)
+    p1, p2 = (c["messages"][0]["content"] for c in calls)
+    assert p1 == p2 and "/tmp/" not in p1
