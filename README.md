@@ -559,4 +559,6 @@ Environment variables (`.env` locally, project settings on Vercel). See `.env.ex
 
 ## License
 
-MIT License - see [LICENSE](LICENSE) for details.
+Copyright (c) 2026 Vashista Tejas. All rights reserved; see [LICENSE](LICENSE).
+
+Code derived from the original proof of concept by Hasib Ahmed remains under the MIT License; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
