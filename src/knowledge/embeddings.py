@@ -30,6 +30,21 @@ DEFAULT_HF_MODEL = DEFAULT_MODEL
 HF_ROUTER = "https://router.huggingface.co/hf-inference/models/{model}/pipeline/feature-extraction"
 
 
+def _point_caches_to_tmp() -> str:
+    """Serverless filesystems are read-only except /tmp: send HF caches there."""
+    tmp = tempfile.gettempdir()
+    os.environ.setdefault("HF_HOME", os.path.join(tmp, "hf"))
+    os.environ.setdefault("HF_HUB_CACHE", os.path.join(tmp, "hf", "hub"))
+    os.environ.setdefault("HF_XET_CACHE", os.path.join(tmp, "hf", "xet"))
+    os.environ.setdefault("XDG_CACHE_HOME", os.path.join(tmp, "cache"))
+    os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
+    return tmp
+
+
+if os.getenv("VERCEL"):
+    _point_caches_to_tmp()
+
+
 def hf_token() -> str | None:
     """HF_TOKEN, or the HF_KEY / HUGGINGFACE_API_KEY aliases."""
     return os.getenv("HF_TOKEN") or os.getenv("HF_KEY") or os.getenv("HUGGINGFACE_API_KEY")
@@ -88,13 +103,13 @@ class FastEmbedEmbedder(CachedEmbedder):
     def _load(self):
         cls = type(self)
         if cls._model is None:
+            # /tmp is the only writable path on Vercel. huggingface_hub also
+            # writes lock/xet cache files under HF_HOME (default ~/.cache), so
+            # point every cache there *before* the library is imported.
+            tmp = _point_caches_to_tmp()
             from fastembed import TextEmbedding
 
-            # /tmp is the only writable path on Vercel; the model is cached
-            # there for the lifetime of the warm instance.
-            cache_dir = os.getenv(
-                "FASTEMBED_CACHE_DIR", os.path.join(tempfile.gettempdir(), "fastembed")
-            )
+            cache_dir = os.getenv("FASTEMBED_CACHE_DIR", os.path.join(tmp, "fastembed"))
             cls._model = TextEmbedding(model_name=self.name, cache_dir=cache_dir)
         return cls._model
 
