@@ -4,280 +4,461 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Document Auditor</title>
+<meta name="description" content="Multi-agent document auditor: finds conflicts, duplications and inconsistencies in policy documents.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%232f5bd3'/><path d='M9 8h10l4 4v12H9z' fill='white'/><path d='M12 17l3 3 5-6' stroke='%232f5bd3' stroke-width='2.4' fill='none' stroke-linecap='round'/></svg>">
 <style>
   :root {
-    --bg: #f7f7f5; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6b66; --line: #e3e2dd;
-    --accent: #2f5bd3; --ok: #1f7a4d; --warn: #b26a00; --bad: #b3261e;
-    --chip: #efeee9; --code: #f2f1ec;
+    --bg: #f6f6f3; --panel: #ffffff; --ink: #1c1c1a; --muted: #6a6a64; --line: #e4e3dd;
+    --accent: #2f5bd3; --accent-soft: #e8eefc; --ok: #1d7a4c; --ok-soft: #e4f3ea;
+    --warn: #a86400; --warn-soft: #fbf0dc; --bad: #b3261e; --bad-soft: #fbe7e5;
+    --chip: #efeee9; --code: #f3f2ed; --shadow: 0 1px 2px rgba(0,0,0,.04), 0 4px 16px rgba(0,0,0,.04);
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
-      --bg: #151514; --panel: #1e1e1c; --ink: #ecebe6; --muted: #9b9a94; --line: #33322f;
-      --accent: #7c9cf0; --ok: #5cc28f; --warn: #e3a646; --bad: #ef7a72; --chip: #2a2a27; --code: #262624;
+      --bg: #141413; --panel: #1d1d1b; --ink: #ecebe5; --muted: #9a9993; --line: #31302d;
+      --accent: #7f9ef2; --accent-soft: #232b40; --ok: #5cc28f; --ok-soft: #1c2e24;
+      --warn: #e2a64a; --warn-soft: #33281a; --bad: #ef7b72; --bad-soft: #3a1f1d;
+      --chip: #292926; --code: #252523; --shadow: none;
     }
   }
+  :root[data-theme="dark"] {
+    --bg: #141413; --panel: #1d1d1b; --ink: #ecebe5; --muted: #9a9993; --line: #31302d;
+    --accent: #7f9ef2; --accent-soft: #232b40; --ok: #5cc28f; --ok-soft: #1c2e24;
+    --warn: #e2a64a; --warn-soft: #33281a; --bad: #ef7b72; --bad-soft: #3a1f1d;
+    --chip: #292926; --code: #252523; --shadow: none;
+  }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--ink);
-         font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
-  header { padding: 20px 16px 8px; max-width: 1100px; margin: 0 auto; }
-  h1 { font-size: 22px; margin: 0; }
-  header p { margin: 4px 0 0; color: var(--muted); }
-  main { max-width: 1100px; margin: 0 auto; padding: 8px 16px 48px; display: grid; gap: 16px; }
-  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
-  h2 { font-size: 15px; margin: 0 0 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
-  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  input[type=text], input[type=password] { flex: 1; min-width: 180px; padding: 8px 10px; border: 1px solid var(--line);
-         border-radius: 6px; background: var(--bg); color: var(--ink); font: inherit; }
-  button { padding: 8px 14px; border-radius: 6px; border: 1px solid var(--line); background: var(--chip);
-           color: var(--ink); font: inherit; cursor: pointer; }
-  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink); }
+  body { font: 15px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  a { color: var(--accent); }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 16px; }
+  header.top { padding: 28px 0 10px; }
+  header.top .wrap { display: flex; gap: 16px; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; }
+  h1 { font-size: 26px; margin: 0; letter-spacing: -.01em; }
+  .sub { margin: 4px 0 0; color: var(--muted); max-width: 640px; }
+  main.wrap { display: grid; gap: 16px; padding-bottom: 56px; }
+  section.card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px; box-shadow: var(--shadow); min-width: 0; }
+  h2 { font-size: 13px; margin: 0 0 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; }
+  .muted { color: var(--muted); }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .grid2 { display: grid; grid-template-columns: 1.15fr .85fr; gap: 16px; }
+  @media (max-width: 860px) { .grid2 { grid-template-columns: 1fr; } }
+  input[type=text], input[type=password] { flex: 1; min-width: 160px; padding: 9px 11px; border: 1px solid var(--line);
+    border-radius: 8px; background: var(--bg); color: var(--ink); font: inherit; }
+  button { padding: 8px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--chip);
+    color: var(--ink); font: inherit; cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--muted); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
   button:disabled { opacity: .5; cursor: default; }
   .chips { display: flex; gap: 6px; flex-wrap: wrap; }
-  .chip { background: var(--chip); border-radius: 999px; padding: 2px 10px; font-size: 13px; }
-  .chip.ok::before, .chip.bad::before, .chip.off::before { content: "●"; margin-right: 5px; }
-  .chip.ok::before { color: var(--ok); } .chip.bad::before { color: var(--bad); } .chip.off::before { color: var(--muted); }
-  table { width: 100%; border-collapse: collapse; font-size: 14px; }
-  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
-  th { color: var(--muted); font-weight: 500; }
-  td.num { text-align: right; font-variant-numeric: tabular-nums; }
-  .table-wrap { overflow-x: auto; }
-  a { color: var(--accent); }
-  .muted { color: var(--muted); }
-  .finding { border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin-top: 10px; }
-  .finding.accepted { border-left: 4px solid var(--ok); }
-  .finding.dismissed { border-left: 4px solid var(--muted); opacity: .7; }
-  .finding header { padding: 0; margin: 0 0 6px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; max-width: none; }
-  .sev-critical, .sev-high { color: var(--bad); font-weight: 600; }
-  .sev-medium { color: var(--warn); font-weight: 600; }
-  .sev-low { color: var(--ok); font-weight: 600; }
-  .evidence { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0; }
-  @media (max-width: 700px) { .evidence { grid-template-columns: 1fr; } }
-  .evidence div { background: var(--code); border-radius: 6px; padding: 8px; font-size: 13px; }
-  .evidence b { display: block; font-size: 12px; color: var(--muted); font-weight: 500; margin-bottom: 4px; word-break: break-all; }
-  #status { min-height: 1.5em; }
+  .chip { background: var(--chip); border-radius: 999px; padding: 2px 10px; font-size: 12.5px; white-space: nowrap; }
+  .dot::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; background: var(--muted); }
+  .dot.ok::before { background: var(--ok); } .dot.bad::before { background: var(--bad); }
+
+  /* Upload */
+  .drop { border: 2px dashed var(--line); border-radius: 12px; padding: 26px 16px; text-align: center; cursor: pointer;
+    transition: border-color .15s, background .15s; }
+  .drop:hover, .drop.over { border-color: var(--accent); background: var(--accent-soft); }
+  .drop strong { display: block; font-size: 16px; margin-bottom: 2px; }
+  .drop input { display: none; }
+  #fileName { margin-top: 8px; font-weight: 600; }
+  .steps { list-style: none; padding: 0; margin: 16px 0 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  @media (max-width: 640px) { .steps { grid-template-columns: repeat(2, 1fr); } }
+  .steps li { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; font-size: 13px; color: var(--muted); }
+  .steps li b { display: block; color: var(--ink); font-size: 13.5px; }
+  .steps li.active { border-color: var(--accent); background: var(--accent-soft); }
+  .steps li.active b::after { content: " …"; }
+  .steps li.done { border-color: var(--ok); background: var(--ok-soft); }
+  .steps li.done b::before { content: "✓ "; color: var(--ok); }
+  .steps li.failed { border-color: var(--bad); background: var(--bad-soft); }
+  #status { margin: 10px 0 0; min-height: 1.4em; }
   .err { color: var(--bad); }
+
+  /* Results */
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 14px 0 4px; }
+  @media (max-width: 640px) { .stats { grid-template-columns: repeat(2, 1fr); } }
+  .stat { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  .stat .n { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .stat .l { font-size: 12.5px; color: var(--muted); }
+  .stat.conf .n { color: var(--bad); } .stat.inc .n { color: var(--warn); } .stat.dup .n { color: var(--accent); }
+  .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 14px 0 4px; }
+  .tabs button { border-radius: 999px; padding: 4px 12px; font-size: 13px; }
+  .tabs button.on { background: var(--ink); color: var(--panel); border-color: var(--ink); }
+  .finding { border: 1px solid var(--line); border-left: 4px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-top: 10px; }
+  .finding.k-conflict { border-left-color: var(--bad); }
+  .finding.k-inconsistency { border-left-color: var(--warn); }
+  .finding.k-duplication { border-left-color: var(--accent); }
+  .finding.dismissed { opacity: .55; }
+  .fhead { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 6px; }
+  .fhead strong { text-transform: capitalize; }
+  .sev { font-size: 12px; font-weight: 700; padding: 1px 8px; border-radius: 999px; }
+  .sev-critical, .sev-high { background: var(--bad-soft); color: var(--bad); }
+  .sev-medium { background: var(--warn-soft); color: var(--warn); }
+  .sev-low { background: var(--ok-soft); color: var(--ok); }
+  .review { margin-left: auto; font-size: 12.5px; }
+  .review.accepted { color: var(--ok); font-weight: 600; } .review.dismissed { color: var(--muted); }
+  .evidence { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 10px 0; }
+  @media (max-width: 700px) { .evidence { grid-template-columns: 1fr; } }
+  .evidence div { background: var(--code); border-radius: 8px; padding: 9px 10px; font-size: 13.5px; overflow-wrap: anywhere; }
+  .evidence b { display: block; font-size: 12px; color: var(--muted); font-weight: 600; margin-bottom: 4px; }
+  .actions { display: flex; gap: 8px; margin-top: 8px; }
+  .actions button { padding: 5px 12px; font-size: 13px; }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 500; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  tr.click { cursor: pointer; } tr.click:hover td { background: var(--code); }
+
+  /* Cloud trace */
+  .trace { list-style: none; margin: 0; padding: 0; }
+  .trace li { display: grid; grid-template-columns: 22px 1fr auto; gap: 8px; align-items: start; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .trace li:last-child { border-bottom: 0; }
+  .trace .ic { width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; font-size: 12px; font-weight: 700; color: #fff; }
+  .trace .svc { font-weight: 600; font-size: 14px; }
+  .trace .what { color: var(--muted); font-size: 12.5px; }
+  .trace .val { font-variant-numeric: tabular-nums; font-size: 13px; text-align: right; white-space: nowrap; }
+  .hit { color: var(--ok); font-weight: 600; }
+  .empty { padding: 18px; text-align: center; color: var(--muted); border: 1px dashed var(--line); border-radius: 10px; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 </style>
 </head>
 <body>
-<header>
-  <h1>Multi-Agent Document Auditor</h1>
-  <p>Upload a policy document. Agents check it against the knowledge base for duplications, conflicts and inconsistencies, then you review each finding.</p>
+<header class="top">
+  <div class="wrap">
+    <div>
+      <h1>Multi-Agent Document Auditor</h1>
+      <p class="sub">Upload a policy or guidance document. Agents check it for contradictions within itself and against everything uploaded before, then you review each finding.</p>
+    </div>
+    <div class="chips" id="health" aria-live="polite"><span class="chip dot">checking services…</span></div>
+  </div>
 </header>
-<main>
-  <section>
-    <h2>System status</h2>
-    <div class="chips" id="health"><span class="chip off">checking…</span></div>
-  </section>
 
-  <section>
-    <h2>Upload &amp; analyse</h2>
-    <div class="row" id="keyRow" hidden>
-      <input type="password" id="apiKey" placeholder="API key (needed to upload and review)" autocomplete="off">
+<main class="wrap">
+  <div class="grid2">
+    <section class="card" aria-labelledby="upH">
+      <h2 id="upH">Audit a document</h2>
+      <label class="drop" id="drop">
+        <input type="file" id="file" accept=".pdf,.docx,.html,.htm">
+        <strong>Drop a file here or click to choose</strong>
+        <span class="muted">PDF, DOCX or HTML · up to 20 MB</span>
+        <div id="fileName"></div>
+      </label>
+      <div class="row" id="keyRow" style="margin-top:12px" hidden>
+        <label class="sr" for="apiKey">Access key</label>
+        <input type="password" id="apiKey" placeholder="Access key (APP_API_KEY)" autocomplete="off">
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button class="primary" id="uploadBtn" disabled>Upload &amp; audit</button>
+        <span class="muted" id="hint"></span>
+      </div>
+      <ol class="steps" id="steps">
+        <li data-step="upload"><b>Upload</b>to Vercel Blob</li>
+        <li data-step="queue"><b>Queued</b>via QStash</li>
+        <li data-step="analyse"><b>Analysing</b>embed · search · agents</li>
+        <li data-step="done"><b>Report</b>saved to Postgres</li>
+      </ol>
+      <p id="status" class="muted" aria-live="polite"></p>
+    </section>
+
+    <section class="card" aria-labelledby="trH">
+      <h2 id="trH">Cloud trace</h2>
+      <div id="trace"><div class="empty">Each run shows what every cloud service did: storage, queue, embeddings cache, vector search, LLM calls and the database.</div></div>
+    </section>
+  </div>
+
+  <section class="card" id="runSection" hidden aria-labelledby="resH">
+    <div class="row" style="justify-content:space-between">
+      <h2 id="resH" style="margin:0">Results</h2>
+      <div class="row" id="runLinks"></div>
     </div>
-    <div class="row" style="margin-top:8px">
-      <input type="file" id="file" accept=".pdf,.docx,.html,.htm">
-      <button class="primary" id="uploadBtn">Upload &amp; analyse</button>
-    </div>
-    <p id="status" class="muted"></p>
-  </section>
-
-  <section>
-    <h2>Documents</h2>
-    <div class="table-wrap"><table id="docs"><thead><tr><th>File</th><th>Uploaded</th><th>Status</th><th></th></tr></thead><tbody></tbody></table></div>
-  </section>
-
-  <section id="runSection" hidden>
-    <h2>Analysis run</h2>
     <div id="runHead"></div>
-    <div class="table-wrap" style="margin-top:12px"><table id="agents"><thead><tr>
-      <th>Agent</th><th>Summary</th><th class="num">Found</th><th class="num">Network ms</th><th class="num">Calc ms</th><th class="num">Tokens</th>
-    </tr></thead><tbody></tbody></table></div>
+    <div class="stats" id="stats"></div>
+    <div class="tabs" id="tabs" role="tablist"></div>
     <div id="findings"></div>
+    <details style="margin-top:16px">
+      <summary class="muted" style="cursor:pointer">Agent contributions</summary>
+      <div class="table-wrap" style="margin-top:8px"><table id="agents"><thead><tr>
+        <th>Agent</th><th>Summary</th><th class="num">Found</th><th class="num">Time</th><th class="num">Tokens</th>
+      </tr></thead><tbody></tbody></table></div>
+    </details>
   </section>
 
-  <section>
-    <h2>Search knowledge base</h2>
-    <div class="row">
-      <input type="text" id="query" placeholder="e.g. penalty notice fines">
-      <button id="searchBtn">Search</button>
-    </div>
-    <div id="results"></div>
-  </section>
+  <div class="grid2">
+    <section class="card" aria-labelledby="docH">
+      <h2 id="docH">Knowledge base · audited documents</h2>
+      <div class="table-wrap"><table id="docs"><thead><tr><th>File</th><th>Uploaded</th><th>Status</th></tr></thead><tbody>
+        <tr><td colspan="3" class="muted">Loading…</td></tr></tbody></table></div>
+    </section>
+    <section class="card" aria-labelledby="sH">
+      <h2 id="sH">Semantic search</h2>
+      <form class="row" id="searchForm">
+        <label class="sr" for="query">Search query</label>
+        <input type="text" id="query" placeholder="e.g. password rotation rules">
+        <button type="submit">Search</button>
+      </form>
+      <div id="results"></div>
+    </section>
+  </div>
 </main>
 
 <script type="module">
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const base = (p) => String(p || '').split(/[\\/]/).pop();
-let pollTimer = null;
+const ms = (v) => v == null ? '–' : v >= 1000 ? (v / 1000).toFixed(1) + ' s' : Math.round(v) + ' ms';
+let pollTimer = null, currentRun = null, filter = 'all', uploadMs = null;
 
-function apiKey() { return $('apiKey').value.trim(); }
-try { $('apiKey').value = localStorage.getItem('auditorKey') || ''; } catch {}
-$('apiKey').addEventListener('change', () => { try { localStorage.setItem('auditorKey', apiKey()); } catch {} });
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch {} },
+};
+$('apiKey').value = store.get('auditorKey') || '';
+$('apiKey').addEventListener('change', () => store.set('auditorKey', $('apiKey').value.trim()));
+const apiKey = () => $('apiKey').value.trim();
 
 async function api(path, opts = {}) {
-  const res = await fetch(path, {
-    ...opts,
-    headers: { 'content-type': 'application/json', 'x-api-key': apiKey(), ...(opts.headers || {}) },
-  });
+  const res = await fetch(path, { ...opts, headers: { 'content-type': 'application/json', 'x-api-key': apiKey(), ...(opts.headers || {}) } });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.detail || data.error || `HTTP ${res.status}`);
   return data;
 }
 
+/* ---------------- health ---------------- */
+const LABELS = { database: 'Postgres', cache: 'Redis', blob: 'Blob', queue: 'QStash', vector_db: 'Qdrant', llm: 'Groq', embeddings: 'Embeddings' };
 async function loadHealth() {
   try {
-    const res = await fetch('/api/health');
-    const h = await res.json();
+    const h = await (await fetch('/api/health')).json();
     const chips = Object.entries(h.checks).map(([k, v]) => {
-      const cls = v === true || v === 'configured' ? 'ok' : v === false ? 'bad' : 'off';
-      return `<span class="chip ${cls}" title="${esc(String(v))}">${esc(k.replace('_', ' '))}</span>`;
+      const cls = v === true || v === 'configured' ? 'ok' : v === false ? 'bad' : '';
+      return `<span class="chip dot ${cls}" title="${esc(k)}: ${esc(String(v))}">${esc(LABELS[k] || k)}</span>`;
     });
-    chips.push(`<span class="chip">model: ${esc(h.model)}</span>`);
-    chips.push(`<span class="chip">${esc(h.environment)} · ${esc(h.region)}${h.commit ? ' · ' + esc(h.commit) : ''}</span>`);
+    chips.push(`<span class="chip" title="Groq model">${esc(h.model)}</span>`);
     $('health').innerHTML = chips.join('');
-  } catch (e) {
-    $('health').innerHTML = `<span class="chip bad">API unreachable</span>`;
-  }
+  } catch { $('health').innerHTML = '<span class="chip dot bad">API unreachable</span>'; }
 }
 
 async function loadConfig() {
   try {
     const c = await api('/api/config');
     $('keyRow').hidden = !c.requires_api_key;
-    if (c.uploads !== 'blob') {
-      $('uploadBtn').disabled = true;
-      $('status').textContent = 'Uploads are off: connect a Vercel Blob store (BLOB_READ_WRITE_TOKEN).';
-    }
+    if (c.uploads !== 'blob') $('hint').textContent = 'Uploads are off until a Blob store is connected.';
   } catch {}
 }
 
-async function loadDocs() {
-  try {
-    const { documents } = await api('/api/documents');
-    $('docs').tBodies[0].innerHTML = documents.length ? documents.map((d) => `
-      <tr><td>${esc(d.filename)}</td>
-          <td class="muted">${new Date(d.created_at).toLocaleString()}</td>
-          <td>${esc(d.latest_status || '-')}</td>
-          <td>${d.latest_run_id ? `<a href="#" data-run="${esc(d.latest_run_id)}">open</a>` : ''}</td></tr>`).join('')
-      : '<tr><td colspan="4" class="muted">No documents yet.</td></tr>';
-  } catch (e) {
-    $('docs').tBodies[0].innerHTML = `<tr><td colspan="4" class="muted">${esc(e.message)}</td></tr>`;
-  }
+/* ---------------- upload ---------------- */
+const drop = $('drop');
+['dragenter', 'dragover'].forEach((e) => drop.addEventListener(e, (ev) => { ev.preventDefault(); drop.classList.add('over'); }));
+['dragleave', 'drop'].forEach((e) => drop.addEventListener(e, (ev) => { ev.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', (ev) => { if (ev.dataTransfer.files[0]) { $('file').files = ev.dataTransfer.files; onFile(); } });
+$('file').addEventListener('change', onFile);
+function onFile() {
+  const f = $('file').files[0];
+  $('fileName').textContent = f ? `${f.name} · ${(f.size / 1024).toFixed(0)} KB` : '';
+  $('uploadBtn').disabled = !f;
 }
-$('docs').addEventListener('click', (e) => {
-  const id = e.target.dataset?.run;
-  if (id) { e.preventDefault(); showRun(id); }
-});
+
+function setSteps(state) {
+  const order = ['upload', 'queue', 'analyse', 'done'];
+  const idx = { uploading: 0, queued: 1, running: 2, completed: 4, failed: -1 }[state];
+  document.querySelectorAll('#steps li').forEach((li, i) => {
+    li.className = '';
+    if (state === 'failed') { if (i === 2) li.className = 'failed'; else if (i < 2) li.className = 'done'; return; }
+    if (idx === undefined) return;
+    if (i < idx) li.className = 'done';
+    else if (i === idx) li.className = 'active';
+  });
+}
 
 $('uploadBtn').addEventListener('click', async () => {
   const file = $('file').files[0];
-  if (!file) { $('status').textContent = 'Choose a file first.'; return; }
+  if (!file) return;
   $('uploadBtn').disabled = true;
   $('status').className = 'muted';
+  setSteps('uploading');
   try {
-    $('status').textContent = 'Uploading straight to the Blob bucket…';
+    $('status').textContent = 'Uploading directly to the Blob bucket with a short-lived token…';
+    const t0 = performance.now();
     const { upload } = await import('https://esm.sh/@vercel/blob@2.9.0/client');
     const blob = await upload(file.name, file, {
       access: 'public',
       handleUploadUrl: '/api/blob-upload',
       clientPayload: JSON.stringify({ apiKey: apiKey() }),
     });
-    $('status').textContent = 'Uploaded. Queuing analysis…';
+    uploadMs = performance.now() - t0;
+    setSteps('queued');
+    $('status').textContent = 'Stored in Blob. Registering the document and queuing the audit…';
     const r = await api('/api/documents', {
       method: 'POST',
       body: JSON.stringify({ filename: file.name, blob_url: blob.url, content_type: file.type, size_bytes: file.size }),
     });
-    $('status').textContent = r.mode === 'queued'
-      ? 'Queued. Agents are working; this page updates by itself.'
-      : 'Analysis finished.';
-    await loadDocs();
-    showRun(r.run_id);
+    $('status').textContent = 'Queued. The worker picks it up within seconds; this page updates by itself.';
+    loadDocs();
+    showRun(r.run_id, true);
   } catch (e) {
+    setSteps('failed');
     $('status').className = 'err';
-    $('status').textContent = e.message;
+    $('status').textContent = /API key/i.test(e.message) ? 'Access key missing or wrong.' : e.message;
   } finally {
-    $('uploadBtn').disabled = false;
+    $('uploadBtn').disabled = !$('file').files[0];
   }
 });
 
-async function showRun(runId) {
+/* ---------------- runs ---------------- */
+async function showRun(runId, fresh = false) {
   clearTimeout(pollTimer);
-  $('runSection').hidden = false;
   let run;
   try { run = await api(`/api/runs/${runId}`); }
-  catch (e) { $('runHead').innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
-
-  const s = run.summary || {};
-  $('runHead').innerHTML = `
-    <div class="row"><strong>${esc(run.filename)}</strong>
-      <span class="chip">${esc(run.status)}</span>
-      <span class="chip">model: ${esc(run.model || '-')}</span>
-      ${run.report_url ? `<a href="${esc(run.report_url)}" target="_blank" rel="noopener">JSON report</a>` : ''}</div>
-    ${run.error ? `<p class="err">${esc(run.error)}</p>` : ''}
-    ${run.status === 'completed' ? `<p class="muted">${s.total_chunks ?? 0} chunks · ${s.duplications_found ?? 0} duplications · ${s.conflicts_found ?? 0} conflicts · ${s.inconsistencies_found ?? 0} inconsistencies</p>` : ''}`;
-
-  $('agents').tBodies[0].innerHTML = (run.agents || []).map((a) => `
-    <tr><td>${esc(a.agent_name)}</td><td>${esc(a.one_liner)}</td>
-      <td class="num">${a.items_found ?? '-'}</td><td class="num">${Math.round(a.network_ms || 0)}</td>
-      <td class="num">${Math.round(a.calculation_ms || 0)}</td><td class="num">${a.total_tokens ?? 0}</td></tr>`).join('');
-
-  $('findings').innerHTML = (run.findings || []).map(renderFinding).join('')
-    || (run.status === 'completed' ? '<p class="muted">No findings for this document.</p>' : '');
-
+  catch (e) { $('status').className = 'err'; $('status').textContent = e.message; return; }
+  if (!fresh) uploadMs = currentRun === runId ? uploadMs : null;
+  currentRun = runId;
+  setSteps(run.status);
+  renderRun(run);
   if (run.status === 'queued' || run.status === 'running') {
-    pollTimer = setTimeout(() => showRun(runId), 4000);
+    $('status').className = 'muted';
+    $('status').textContent = run.status === 'queued' ? 'Waiting in the queue…' : 'Agents are working: embedding, searching Qdrant, checking pairs with Groq…';
+    pollTimer = setTimeout(() => showRun(runId), 3000);
   } else {
+    $('status').className = run.status === 'failed' ? 'err' : 'muted';
+    $('status').textContent = run.status === 'failed' ? `Audit failed: ${run.error || 'unknown error'}` : `Audit complete for ${run.filename}.`;
     loadDocs();
   }
 }
 
-function renderFinding(f) {
-  const ev = f.evidence || {};
-  const side = (x, label) => x ? `<div><b>${label}: ${esc(base(x.source_file))}${x.section_title ? ' → ' + esc(x.section_title) : ''}</b>${esc(x.content)}</div>` : '';
-  return `
-  <div class="finding ${esc(f.review_status)}" data-id="${esc(f.id)}">
-    <header>
-      <strong>${esc(f.kind)}</strong>
-      <span class="chip">${esc(f.finding_type || '')}</span>
-      ${f.severity ? `<span class="sev-${esc(f.severity)}">${esc(f.severity.toUpperCase())}</span>` : ''}
-      ${f.confidence != null ? `<span class="muted">${Math.round(f.confidence * 100)}%</span>` : ''}
-      <span class="muted">· ${esc(f.review_status)}</span>
-    </header>
-    <div>${esc(f.description)}</div>
-    ${ev.a || ev.b ? `<div class="evidence">${side(ev.a, 'A')}${side(ev.b, 'B')}</div>` : ''}
-    ${f.recommendation ? `<div class="muted">Suggestion: ${esc(f.recommendation)}</div>` : ''}
-    <div class="row" style="margin-top:8px">
-      <button data-decision="accepted">Accept</button>
+function renderRun(run) {
+  $('runSection').hidden = false;
+  const s = run.summary || {};
+  const f = run.findings || [];
+  const count = (k) => f.filter((x) => x.kind === k).length;
+  $('runLinks').innerHTML = [
+    run.blob_url ? `<a href="${esc(run.blob_url)}" target="_blank" rel="noopener">Original file</a>` : '',
+    run.report_url ? `<a href="${esc(run.report_url)}" target="_blank" rel="noopener">JSON report</a>` : '',
+  ].filter(Boolean).join(' · ');
+  $('runHead').innerHTML = `<p style="margin:6px 0 0"><strong>${esc(run.filename)}</strong>
+    <span class="chip">${esc(run.status)}</span> <span class="muted">${esc(run.model || '')}</span></p>`;
+  $('stats').innerHTML = run.status === 'completed' ? `
+    <div class="stat conf"><div class="n">${count('conflict')}</div><div class="l">Conflicts</div></div>
+    <div class="stat inc"><div class="n">${count('inconsistency')}</div><div class="l">Inconsistencies</div></div>
+    <div class="stat dup"><div class="n">${count('duplication')}</div><div class="l">Duplications</div></div>
+    <div class="stat"><div class="n">${s.total_chunks ?? 0}</div><div class="l">Chunks · ${s.pairs_checked_by_llm ?? 0} pairs checked</div></div>` : '';
+
+  const kinds = [['all', 'All', f.length], ['conflict', 'Conflicts', count('conflict')], ['inconsistency', 'Inconsistencies', count('inconsistency')], ['duplication', 'Duplications', count('duplication')]];
+  $('tabs').innerHTML = run.status === 'completed' && f.length ? kinds.map(([k, l, n]) =>
+    `<button role="tab" data-filter="${k}" class="${filter === k ? 'on' : ''}">${l} (${n})</button>`).join('') : '';
+  const shown = f.filter((x) => filter === 'all' || x.kind === filter);
+  $('findings').innerHTML = run.status !== 'completed' ? ''
+    : shown.length ? shown.map(renderFinding).join('')
+    : `<div class="empty">No ${filter === 'all' ? '' : filter + ' '}findings. ${s.knowledge_base_chunks <= s.total_chunks ? 'Upload related documents to also compare against them.' : ''}</div>`;
+
+  $('agents').tBodies[0].innerHTML = (run.agents || []).map((a) => `
+    <tr><td>${esc(a.agent_name)}</td><td>${esc(a.one_liner)}</td><td class="num">${a.items_found ?? '–'}</td>
+      <td class="num">${ms((a.network_ms || 0) + (a.calculation_ms || 0))}</td><td class="num">${a.total_tokens || 0}</td></tr>`).join('');
+  renderTrace(run);
+}
+
+function renderFinding(x) {
+  const ev = x.evidence || {};
+  const side = (c, label) => c ? `<div><b>${label} · ${esc(base(c.source_file))}${c.section_title ? ' → ' + esc(c.section_title) : ''}</b>${esc(c.content)}</div>` : '';
+  const scope = ev.scope === 'within_document' ? 'within this document' : ev.scope === 'cross_document' ? 'vs knowledge base' : '';
+  return `<article class="finding k-${esc(x.kind)} ${esc(x.review_status)}" data-id="${esc(x.id)}">
+    <div class="fhead">
+      <strong>${esc(x.kind)}</strong>
+      ${x.finding_type ? `<span class="chip">${esc(x.finding_type)}</span>` : ''}
+      ${x.severity ? `<span class="sev sev-${esc(x.severity)}">${esc(x.severity.toUpperCase())}</span>` : ''}
+      ${scope ? `<span class="chip">${scope}</span>` : ''}
+      ${x.confidence != null ? `<span class="muted">${Math.round(x.confidence * 100)}% confidence</span>` : ''}
+      <span class="review ${esc(x.review_status)}">${x.review_status === 'pending' ? 'not reviewed' : esc(x.review_status)}</span>
+    </div>
+    <div>${esc(x.description)}</div>
+    ${ev.a || ev.b ? `<div class="evidence">${side(ev.a, 'Passage A')}${side(ev.b, 'Passage B')}</div>` : ''}
+    ${x.recommendation ? `<div class="muted"><b>Suggested fix:</b> ${esc(x.recommendation)}</div>` : ''}
+    <div class="actions">
+      <button data-decision="accepted">✓ Confirm issue</button>
       <button data-decision="dismissed">Dismiss</button>
     </div>
-  </div>`;
+  </article>`;
 }
+
+$('tabs').addEventListener('click', (e) => {
+  const k = e.target.dataset?.filter;
+  if (k && currentRun) { filter = k; showRun(currentRun); }
+});
 
 $('findings').addEventListener('click', async (e) => {
   const decision = e.target.dataset?.decision;
   if (!decision) return;
   const card = e.target.closest('.finding');
+  e.target.disabled = true;
   try {
     const row = await api(`/api/findings/${card.dataset.id}`, { method: 'PATCH', body: JSON.stringify({ decision }) });
-    card.className = `finding ${row.review_status}`;
-    card.querySelector('header .muted:last-child').textContent = `· ${row.review_status}`;
-  } catch (err) { alert(err.message); }
+    card.classList.remove('accepted', 'dismissed', 'pending');
+    card.classList.add(row.review_status);
+    const r = card.querySelector('.review');
+    r.className = `review ${row.review_status}`;
+    r.textContent = row.review_status;
+  } catch (err) {
+    alert(/API key/i.test(err.message) ? 'Enter the access key above to review findings.' : err.message);
+  } finally { e.target.disabled = false; }
 });
 
-$('searchBtn').addEventListener('click', async () => {
+/* ---------------- cloud trace ---------------- */
+function renderTrace(run) {
+  const t = (run.summary || {}).cloud_trace;
+  if (!t) {
+    $('trace').innerHTML = `<div class="empty">${run.status === 'failed' ? 'Run failed before the trace was recorded.' : 'Trace appears when the audit finishes.'}</div>`;
+    return;
+  }
+  const embHit = t.embeddings_texts ? Math.round(100 * t.embeddings_cache_hits / t.embeddings_texts) : 0;
+  const llmTotal = (t.llm_calls || 0) + (t.llm_cache_hits || 0);
+  const rows = [
+    ['#2f5bd3', 'B', 'Vercel Blob', 'File uploaded from the browser with a client token', uploadMs != null ? ms(uploadMs) : 'direct upload'],
+    ['#00c98d', 'Q', 'Upstash QStash', 'Job delivered to the serverless worker (signed)', `${ms(t.queue_wait_ms)} wait`],
+    ['#2f5bd3', 'B', 'Vercel Blob', `Worker downloaded ${(t.file_bytes / 1024).toFixed(0)} KB into /tmp`, ms(t.blob_download_ms)],
+    ['#ff9d00', 'H', 'Hugging Face', `${t.embeddings_texts} texts embedded · ${t.embeddings_api_calls} API calls`, `<span class="${embHit ? 'hit' : ''}">${embHit}% cache hits</span>`],
+    ['#dc382d', 'R', 'Upstash Redis', `Embedding + LLM cache · ${t.embeddings_cache_hits + t.llm_cache_hits} hits`, 'rate limits'],
+    ['#dc244c', 'V', 'Qdrant Cloud', `${t.vectors_upserted} vectors upserted · ${t.knowledge_base_chunks} in knowledge base`, 'similarity search'],
+    ['#f55036', 'G', 'Groq', `${t.llm_calls} LLM calls · ${t.llm_cache_hits} served from cache`, `${(t.llm_tokens || 0).toLocaleString()} tokens`],
+    ['#00e599', 'P', 'Neon Postgres', `${(run.findings || []).length} findings + ${(run.agents || []).length} agent metrics saved`, 'review log'],
+    ['#2f5bd3', 'B', 'Vercel Blob', 'Full JSON report stored', ms(t.report_upload_ms)],
+  ];
+  $('trace').innerHTML = `<ul class="trace">${rows.map(([c, i, svc, what, val]) => `
+    <li><span class="ic" style="background:${c}">${i}</span><div><div class="svc">${svc}</div><div class="what">${what}</div></div><div class="val">${val}</div></li>`).join('')}</ul>
+    <p class="muted" style="margin:10px 0 0;font-size:12.5px">Analysis ${ms(t.analysis_ms)} on ${esc(t.worker_region)} · attempt ${t.attempt} · ${llmTotal} pair checks</p>`;
+}
+
+/* ---------------- documents & search ---------------- */
+async function loadDocs() {
+  try {
+    const { documents } = await api('/api/documents');
+    $('docs').tBodies[0].innerHTML = documents.length ? documents.map((d) => `
+      <tr class="click" data-run="${esc(d.latest_run_id || '')}" tabindex="0">
+        <td>${esc(d.filename)}</td>
+        <td class="muted">${new Date(d.created_at).toLocaleString()}</td>
+        <td>${esc(d.latest_status || '–')}</td></tr>`).join('')
+      : '<tr><td colspan="3" class="muted">Nothing yet. Audited documents also become the knowledge base for later audits.</td></tr>';
+  } catch (e) {
+    $('docs').tBodies[0].innerHTML = `<tr><td colspan="3" class="muted">${esc(e.message)}</td></tr>`;
+  }
+}
+$('docs').addEventListener('click', (e) => {
+  const id = e.target.closest('tr')?.dataset.run;
+  if (id) { filter = 'all'; showRun(id); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+});
+
+$('searchForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
   const query = $('query').value.trim();
-  if (!query) return;
+  if (query.length < 2) return;
   $('results').innerHTML = '<p class="muted">Searching…</p>';
   try {
     const { results } = await api('/api/search', { method: 'POST', body: JSON.stringify({ query, n_results: 5 }) });
     $('results').innerHTML = results.length ? results.map((r) => `
-      <div class="finding"><header><strong>${esc(base(r.source_file))}</strong>
+      <article class="finding"><div class="fhead"><strong>${esc(base(r.source_file))}</strong>
         <span class="muted">${Math.round(r.similarity_score * 100)}% match</span>
-        ${r.section_title ? `<span class="chip">${esc(r.section_title)}</span>` : ''}</header>
-        <div>${esc(r.content.slice(0, 400))}${r.content.length > 400 ? '…' : ''}</div></div>`).join('')
-      : '<p class="muted">No results. Upload some documents first.</p>';
-  } catch (e) { $('results').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+        ${r.section_title ? `<span class="chip">${esc(r.section_title)}</span>` : ''}</div>
+        <div>${esc(r.content.slice(0, 360))}${r.content.length > 360 ? '…' : ''}</div></article>`).join('')
+      : '<p class="muted">No matches yet. Audit a document first.</p>';
+  } catch (err) { $('results').innerHTML = `<p class="err">${esc(err.message)}</p>`; }
 });
 
 loadHealth(); loadConfig(); loadDocs();

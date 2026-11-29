@@ -54,6 +54,9 @@ class Conflict:
                 else self.chunk_b.content,
                 "section_title": self.chunk_b.section_title,
             },
+            "scope": "within_document"
+            if self.chunk_a.document_id == self.chunk_b.document_id
+            else "cross_document",
             "conflict_type": self.conflict_type,
             "description": self.description,
             "severity": self.severity.value,
@@ -132,41 +135,65 @@ class ConflictDetector:
             'total_tokens': 0,
         }
 
+    @staticmethod
+    def _overlapping_neighbours(a: str, b: str, min_overlap: int = 40) -> bool:
+        """True for adjacent chunks of one text.
+
+        The chunker repeats the tail of one chunk at the head of the next, so
+        neighbours share a long run that ends one chunk and starts the other.
+        Two clauses that merely share a phrase (e.g. "the fine is") do not.
+        """
+        from difflib import SequenceMatcher
+
+        a, b = a.strip(), b.strip()
+        for x, y in ((a, b), (b, a)):
+            m = SequenceMatcher(None, x, y, autojunk=False).find_longest_match(0, len(x), 0, len(y))
+            if m.size >= min_overlap and m.a + m.size >= len(x) - 3 and m.b <= 3:
+                return True
+        return False
+
     def detect_conflicts(
         self,
         chunks: list[DocumentChunk],
-        similarity_threshold: float = 0.5,
+        similarity_threshold: float = 0.55,
         n_candidates: int = 5,
+        include_same_document: bool = True,
     ) -> list[Conflict]:
-        """Detect conflicts between chunks and the knowledge base."""
-        conflicts = []
-        analysed_pairs = set()
-        # Bound LLM calls per run so a request fits in a serverless time limit
-        # and the Groq free-tier quota (cloud principle: cost control).
-        max_pairs = int(os.getenv("MAX_CONFLICT_PAIRS", "40"))
+        """Detect conflicts within the document and against the knowledge base.
 
+        Candidate pairs are gathered first and ranked by semantic similarity,
+        so the LLM budget (MAX_CONFLICT_PAIRS) goes to the most related
+        passages rather than to whichever chunks happen to come first.
+        """
+        # Bound LLM calls per run so a run fits the serverless time limit and
+        # the Groq tokens-per-minute quota (cloud principle: cost control).
+        max_pairs = int(os.getenv("MAX_CONFLICT_PAIRS", "15"))
+
+        candidates: dict[tuple, tuple[float, DocumentChunk, SearchResult]] = {}
         for chunk in chunks:
-            if len(analysed_pairs) >= max_pairs:
-                break
-            similar_chunks = self.vector_store.find_similar_chunks(
+            for cand in self.vector_store.find_similar_chunks(
                 chunk=chunk,
                 n_results=n_candidates,
-                exclude_same_document=True,
-            )
-
-            candidates = [
-                c for c in similar_chunks if c.similarity_score >= similarity_threshold
-            ]
-
-            for candidate in candidates:
-                pair_key = tuple(sorted([chunk.chunk_id, candidate.chunk_id]))
-                if pair_key in analysed_pairs or len(analysed_pairs) >= max_pairs:
+                exclude_same_document=not include_same_document,
+            ):
+                if cand.similarity_score < similarity_threshold:
                     continue
-                analysed_pairs.add(pair_key)
+                same_doc = cand.document_id == chunk.document_id
+                if same_doc and self._overlapping_neighbours(chunk.content, cand.content):
+                    continue
+                key = tuple(sorted([chunk.chunk_id, cand.chunk_id]))
+                if key not in candidates or candidates[key][0] < cand.similarity_score:
+                    candidates[key] = (cand.similarity_score, chunk, cand)
 
-                conflict = self._analyse_conflict(chunk, candidate)
-                if conflict and conflict.confidence >= self.confidence_threshold:
-                    conflicts.append(conflict)
+        ranked = sorted(candidates.values(), key=lambda t: -t[0])[:max_pairs]
+        self.pairs_considered = len(candidates)
+        self.pairs_checked = len(ranked)
+
+        conflicts = []
+        for _, chunk, cand in ranked:
+            conflict = self._analyse_conflict(chunk, cand)
+            if conflict and conflict.confidence >= self.confidence_threshold:
+                conflicts.append(conflict)
 
         conflicts.sort(
             key=lambda c: (

@@ -57,10 +57,27 @@ class HuggingFaceEmbedder:
         raise RuntimeError("unreachable")
 
     def embed(self, texts: list[str]) -> list[list[float]]:
-        vectors: list[list[float]] = []
-        for i in range(0, len(texts), self.batch_size):
-            vectors.extend(self._post(texts[i : i + self.batch_size]))
-        return vectors
+        """Embed texts, serving repeats from the shared Redis cache."""
+        from ..cloud import cache
+
+        keys = [
+            "emb:" + hashlib.sha256(f"{self.name}\n{t}".encode()).hexdigest() for t in texts
+        ]
+        vectors: list[list[float] | None] = cache.mget_json(keys)
+        misses = [i for i, v in enumerate(vectors) if v is None]
+        stats["texts"] += len(texts)
+        stats["cache_hits"] += len(texts) - len(misses)
+
+        fresh: dict[str, list[float]] = {}
+        for start in range(0, len(misses), self.batch_size):
+            batch = misses[start : start + self.batch_size]
+            stats["calls"] += 1
+            for i, vec in zip(batch, self._post([texts[i] for i in batch])):
+                vec = [round(float(x), 6) for x in vec]
+                vectors[i] = vec
+                fresh[keys[i]] = vec
+        cache.mset_json(fresh, ttl_seconds=30 * 24 * 3600)
+        return vectors  # type: ignore[return-value]
 
 
 class HashEmbedder:
@@ -80,6 +97,14 @@ class HashEmbedder:
             norm = math.sqrt(sum(v * v for v in vec)) or 1.0
             out.append([v / norm for v in vec])
         return out
+
+
+# Per-process counters for the run's cloud trace.
+stats = {"texts": 0, "cache_hits": 0, "calls": 0}
+
+
+def reset_stats() -> None:
+    stats.update(texts=0, cache_hits=0, calls=0)
 
 
 def get_embedder() -> Embedder:

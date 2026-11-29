@@ -114,6 +114,22 @@ def rate_limited(limit: int, window: int):
 def require_db() -> None:
     if not db.is_configured():
         raise HTTPException(status_code=503, detail="DATABASE_URL is not configured")
+    # Idempotent migrations, applied once per function instance: a fresh
+    # database needs no manual setup step.
+    db.ensure_schema()
+
+
+def qdrant_ping() -> bool:
+    try:
+        from qdrant_client import QdrantClient
+
+        QdrantClient(
+            url=os.environ["QDRANT_URL"], api_key=os.getenv("QDRANT_API_KEY"), timeout=5
+        ).get_collections()
+        return True
+    except Exception as exc:
+        log.warning("qdrant ping failed: %s", exc)
+        return False
 
 
 def get_agent():
@@ -173,11 +189,11 @@ def health():
         "cache": cache.ping() if cache.is_configured() else "not_configured",
         "blob": "configured" if blob.is_configured() else "not_configured",
         "queue": "configured" if queue.is_configured() else "not_configured (inline mode)",
-        "vector_db": "configured" if os.getenv("QDRANT_URL") else "not_configured",
+        "vector_db": qdrant_ping() if os.getenv("QDRANT_URL") else "not_configured",
         "llm": "configured" if os.getenv("GROQ_API_KEY") else "not_configured",
         "embeddings": "configured" if os.getenv("HF_TOKEN") else "not_configured",
     }
-    healthy = checks["database"] is not False and checks["cache"] is not False
+    healthy = all(v is not False for v in checks.values())
     return JSONResponse(
         {
             "status": "ok" if healthy else "degraded",
@@ -234,7 +250,7 @@ def create_document(body: DocumentIn, request: Request):
     return {"document_id": str(doc["id"]), "run_id": run_id, "mode": mode}
 
 
-@app.post("/api/worker", dependencies=[Depends(require_db)])
+@app.post("/api/worker")
 async def worker(request: Request):
     """Queue consumer. Only QStash (signed) or an API-key holder may call it."""
     raw = await request.body()
@@ -242,6 +258,8 @@ async def worker(request: Request):
     has_key = os.getenv("APP_API_KEY") and request.headers.get("x-api-key") == os.getenv("APP_API_KEY")
     if not (signed or has_key):
         raise HTTPException(401, "invalid queue signature")
+    # Authenticate before touching the database.
+    await run_in_threadpool(require_db)
 
     body = WorkerIn.model_validate_json(raw)
     status = await run_in_threadpool(process_run, body.run_id, request.state.request_id)
@@ -259,16 +277,50 @@ def process_run(run_id: str, request_id: str) -> str:
         return "skipped"
 
     extra = {"run_id": run_id, "request_id": request_id}
+    from src import llm
+    from src.knowledge import embeddings
+
+    llm.reset_stats()
+    embeddings.reset_stats()
+    trace: dict = {}
+    if run.get("started_at") and run.get("created_at"):
+        trace["queue_wait_ms"] = round((run["started_at"] - run["created_at"]).total_seconds() * 1000)
+
+    def timed(name, fn, *args):
+        t = time.perf_counter()
+        out = fn(*args)
+        trace[f"{name}_ms"] = round((time.perf_counter() - t) * 1000)
+        return out
+
     try:
         workdir = Path(tempfile.gettempdir()) / "auditor" / run_id
-        local = blob.download_to(run["blob_url"], workdir / Path(run["filename"]).name)
+        local = timed(
+            "blob_download", blob.download_to, run["blob_url"], workdir / Path(run["filename"]).name
+        )
+        trace["file_bytes"] = local.stat().st_size
 
-        agent = get_agent()
-        result = agent.analyse_document_sync(str(local)).to_dict()
+        agent = timed("agent_setup", get_agent)
+        result = timed("analysis", agent.analyse_document_sync, str(local)).to_dict()
+
+        trace.update(
+            embeddings_texts=embeddings.stats["texts"],
+            embeddings_cache_hits=embeddings.stats["cache_hits"],
+            embeddings_api_calls=embeddings.stats["calls"],
+            llm_calls=llm.stats["calls"],
+            llm_cache_hits=llm.stats["cache_hits"],
+            llm_tokens=llm.stats["tokens"],
+            vectors_upserted=result["summary"].get("chunks_added_to_knowledge", 0),
+            knowledge_base_chunks=result["summary"].get("knowledge_base_chunks", 0),
+            worker_region=os.getenv("VERCEL_REGION", "local"),
+            attempt=run.get("attempts", 1),
+        )
+        result["summary"]["cloud_trace"] = trace
 
         report_url = None
         if blob.is_configured():
-            report = blob.put(
+            report = timed(
+                "report_upload",
+                blob.put,
                 f"reports/{run_id}.json",
                 json.dumps(result, default=str).encode(),
                 "application/json",

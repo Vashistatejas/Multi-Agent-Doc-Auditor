@@ -83,14 +83,23 @@ def json_completion(
     key = "llm:" + hashlib.sha256(f"{model}\n{temperature}\n{prompt}".encode()).hexdigest()
     cached = cache.get_json(key)
     if cached is not None:
+        stats["cache_hits"] += 1
         return cached, {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
+
+    extra = {}
+    if model.startswith("openai/gpt-oss"):
+        # Low reasoning effort: same verdicts on these pairwise checks with
+        # ~20% fewer tokens, which matters under Groq's tokens-per-minute cap.
+        extra["reasoning_effort"] = os.getenv("LLM_REASONING_EFFORT", "low")
 
     response = client.chat.completions.create(
         model=model,
         messages=[{"role": "user", "content": prompt}],
         response_format={"type": "json_object"},
         temperature=temperature,
+        **extra,
     )
+    stats["calls"] += 1
     usage = {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
     if response.usage:
         usage = {
@@ -98,6 +107,16 @@ def json_completion(
             "completion_tokens": response.usage.completion_tokens,
             "total_tokens": response.usage.total_tokens,
         }
+    stats["tokens"] += usage["total_tokens"]
     result = json.loads(response.choices[0].message.content or "{}")
     cache.set_json(key, result, ttl_seconds=7 * 24 * 3600)
     return result, usage
+
+
+# Per-process counters, reset at the start of each analysis run and reported
+# in the run's cloud trace (shows the cache saving in the UI).
+stats = {"calls": 0, "cache_hits": 0, "tokens": 0}
+
+
+def reset_stats() -> None:
+    stats.update(calls=0, cache_hits=0, tokens=0)

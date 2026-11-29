@@ -124,6 +124,13 @@ class ConflictDetectorAgent(
         chunks = self.document_loader.load_document(path)
         orchestrator_calc_time = (time.perf_counter() - orchestrator_start) * 1000
 
+        # Index the document first (embed + upsert to the vector store) so the
+        # agents can compare passages within it as well as against the
+        # existing knowledge base. Upserts are idempotent.
+        add_start = time.perf_counter()
+        added = self.vector_store.add_chunks(chunks)
+        orchestrator_calc_time += (time.perf_counter() - add_start) * 1000
+
         # Run DuplicationAgent - primarily local computation (vector similarity)
         dup_start = time.perf_counter()
         duplications = self.duplication_detector.find_duplications(chunks)
@@ -155,10 +162,6 @@ class ConflictDetectorAgent(
             inc_network_time = inc_total_time * 0.9
             inc_calc_time = inc_total_time * 0.1
 
-        # Add chunks to knowledge base (orchestrator task)
-        add_start = time.perf_counter()
-        added = self.vector_store.add_chunks(chunks)
-        orchestrator_calc_time += (time.perf_counter() - add_start) * 1000
 
         # Build agent contribution summaries with metrics
         agents_used = [
@@ -215,6 +218,9 @@ class ConflictDetectorAgent(
             "duplications_found": len(duplications),
             "conflicts_found": len(conflicts),
             "inconsistencies_found": len(inconsistencies),
+            "knowledge_base_chunks": self.vector_store.count,
+            "pairs_considered": getattr(self.conflict_detector, "pairs_considered", 0),
+            "pairs_checked_by_llm": getattr(self.conflict_detector, "pairs_checked", 0),
             "duplication_summary": self.duplication_detector.get_duplication_summary(duplications),
             "conflict_summary": self.conflict_detector.get_conflict_summary(conflicts),
             "inconsistency_summary": self.inconsistency_detector.get_inconsistency_summary(inconsistencies),

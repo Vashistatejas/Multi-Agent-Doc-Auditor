@@ -78,6 +78,33 @@ def set_json(key: str, value: Any, ttl_seconds: int = 3600) -> None:
         log.warning("cache set failed: %s", exc)
 
 
+def mget_json(keys: list[str]) -> list[Optional[Any]]:
+    """Batch GET; returns None for misses (or for everything if Redis fails)."""
+    if not keys or not is_configured():
+        return [None] * len(keys)
+    try:
+        raw = _command("MGET", *keys) or []
+    except Exception as exc:
+        log.warning("cache mget failed: %s", exc)
+        return [None] * len(keys)
+    out = []
+    for item in raw:
+        try:
+            out.append(json.loads(item) if item is not None else None)
+        except (TypeError, ValueError):
+            out.append(None)
+    return out
+
+
+def mset_json(items: dict[str, Any], ttl_seconds: int = 3600) -> None:
+    if not items or not is_configured():
+        return
+    try:
+        _pipeline([["SET", k, json.dumps(v), "EX", ttl_seconds] for k, v in items.items()])
+    except Exception as exc:
+        log.warning("cache mset failed: %s", exc)
+
+
 def rate_limit(identifier: str, limit: int, window_seconds: int) -> tuple[bool, int]:
     """Fixed-window rate limiter. Returns (allowed, remaining).
 

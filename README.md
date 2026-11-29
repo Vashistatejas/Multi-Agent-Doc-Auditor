@@ -57,14 +57,15 @@ flowchart LR
 | **Provider abstraction** | LLM calls go through `src/llm.py` (Groq via an OpenAI-compatible API); embeddings through `src/knowledge/embeddings.py`. Changing provider is a config change. |
 | **Event-driven, asynchronous processing** | Uploads return `202 Accepted`; **QStash** delivers the job to `/api/worker` with automatic retries and backoff. |
 | **Idempotency** | Deterministic Qdrant point IDs, content-hashed document IDs, queue deduplication by run ID, and a worker that skips completed runs. |
-| **Caching** | LLM responses are cached in **Upstash Redis** by prompt hash; cache hits record 0 tokens, so savings show up in the metrics. |
-| **Rate limiting & cost control** | Per-IP limits on write/search/chat endpoints; a cap on LLM pair checks per run (`MAX_CONFLICT_PAIRS`). |
+| **Caching** | **Upstash Redis** caches both embeddings (by text hash, 30 days) and LLM verdicts (by prompt hash, 7 days). Re-audits and repeated searches skip the Hugging Face and Groq calls; hit rates appear in each run's cloud trace. |
+| **Rate limiting & cost control** | Per-IP limits on write/search/chat endpoints. Candidate passage pairs are ranked by similarity and only the top `MAX_CONFLICT_PAIRS` go to the LLM, with low reasoning effort, to stay within Groq's tokens-per-minute quota. |
 | **Graceful degradation** | Cache and rate limiter fail open; without QStash the API analyses inline; the CLI runs fully local with embedded Qdrant. |
 | **Security** | API key on write endpoints, signed queue callbacks (HMAC JWT, key rotation via current/next keys), SSRF guard on blob downloads, security headers, no secrets in git. |
 | **12-factor configuration** | Everything is configured with environment variables, set per environment (Development / Preview / Production) in Vercel. |
 | **Observability** | Structured JSON logs with a request ID on every response, `/api/health` dependency checks, per-agent metrics stored in Postgres, `/api/stats`. |
 | **CI/CD** | GitHub Actions runs lint and offline tests on every push and PR; Vercel builds a preview deployment per PR and deploys `main` to production. |
-| **Infrastructure as code** | `vercel.json` (functions, timeouts, routing, headers) and SQL migrations live in the repo. |
+| **Infrastructure as code** | `vercel.json` (functions, timeouts, routing, headers) and SQL migrations live in the repo; migrations apply automatically on first database use, serialised with a Postgres advisory lock. |
+| **Traceability** | Every run stores a cloud trace (queue wait, Blob transfer, embeddings and cache hits, vectors upserted, LLM calls and tokens), shown in the UI next to the findings. |
 
 ### API
 
@@ -88,11 +89,8 @@ flowchart LR
 2. Import the GitHub repo in Vercel.
 3. In the project's **Storage** tab add **Blob**, **Neon** (Postgres) and **Upstash** (Redis + QStash). These set `BLOB_READ_WRITE_TOKEN`, `DATABASE_URL`, `KV_REST_API_*` and `QSTASH_*`.
 4. Add the remaining environment variables from `.env.example`: `GROQ_API_KEY`, `HF_TOKEN`, `QDRANT_URL`, `QDRANT_API_KEY`, `APP_API_KEY`, `PUBLIC_BASE_URL`.
-5. Deploy, then create the tables once:
-   ```bash
-   curl -X POST https://<your-app>.vercel.app/api/admin/migrate -H "x-api-key: <APP_API_KEY>"
-   ```
-6. Open the site, enter the API key, upload `test_docs/policy_docs/policy_v1.html` then `policy_v2.html`; the second run should report conflicts against the first.
+5. Deploy. The database tables are created automatically on first use.
+6. Open the site, enter the access key, and upload a document. Contradictions inside the document are reported straight away; later uploads are also compared against everything audited before (try `test_docs/policy_docs/policy_v1.html` then `policy_v2.html`).
 
 ## Tech Stack
 
@@ -531,7 +529,8 @@ Environment variables (`.env` locally, project settings on Vercel). See `.env.ex
 | `APP_API_KEY` | Required `x-api-key` for writes | open |
 | `SIMILARITY_THRESHOLD` | Threshold for duplication detection | `0.85` |
 | `CONFLICT_CONFIDENCE_THRESHOLD` | Minimum confidence for conflicts | `0.7` |
-| `MAX_CONFLICT_PAIRS` | LLM pair checks per run | `40` |
+| `MAX_CONFLICT_PAIRS` | LLM pair checks per run | `15` |
+| `LLM_REASONING_EFFORT` | gpt-oss reasoning effort | `low` |
 
 ## Detection Types
 

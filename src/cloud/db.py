@@ -38,10 +38,24 @@ def connect() -> Iterator[Any]:
 def migrate() -> list[str]:
     applied = []
     with connect() as conn:
+        # Serialise concurrent cold starts running migrations at the same time.
+        conn.execute("SELECT pg_advisory_xact_lock(727274)")
         for path in sorted(MIGRATIONS_DIR.glob("*.sql")):
             conn.execute(path.read_text(encoding="utf-8"))
             applied.append(path.name)
     return applied
+
+
+_schema_ready = False
+
+
+def ensure_schema() -> None:
+    """Apply migrations once per process (they are idempotent)."""
+    global _schema_ready
+    if _schema_ready:
+        return
+    migrate()
+    _schema_ready = True
 
 
 def ping() -> bool:
@@ -144,7 +158,7 @@ def complete_run(run_id: str, result: dict, report_url: str | None) -> None:
                         c.get("confidence"),
                         c.get("description"),
                         c.get("recommendation"),
-                        json.dumps({"a": c.get("chunk_a"), "b": c.get("chunk_b")}),
+                        json.dumps({"a": c.get("chunk_a"), "b": c.get("chunk_b"), "scope": c.get("scope")}),
                     ),
                 )
             for i in result.get("inconsistencies", []):
