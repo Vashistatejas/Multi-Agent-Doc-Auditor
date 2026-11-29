@@ -1,11 +1,16 @@
 """Embedding providers.
 
-Groq serves chat models only, so embeddings come from a separate managed
-endpoint: Hugging Face Inference with BAAI/bge-small-en-v1.5 (384 dims), the
-BGE family named in the project report.
+Groq serves chat models only, so embeddings come from elsewhere. The model is
+BAAI/bge-small-en-v1.5 (384 dims), the BGE family named in the project report.
 
-EMBEDDING_PROVIDER=hash gives a deterministic offline embedder for tests and CI.
-It has no semantic meaning; never use it for real analysis.
+- fastembed (default): runs the ONNX model inside the serverless function. No
+  account or key; the model files are fetched once per cold start from the
+  public Hugging Face hub into /tmp.
+- huggingface: Hugging Face Inference API (needs HF_TOKEN and inference credits).
+- hash: deterministic offline embedder for tests and CI only (no semantics).
+
+Both real providers sit behind the same Redis cache, so repeated text (re-uploads,
+repeated searches) is never embedded twice.
 """
 
 from __future__ import annotations
@@ -14,12 +19,14 @@ import hashlib
 import math
 import os
 import re
+import tempfile
 import time
 from typing import Protocol
 
 import httpx
 
-DEFAULT_HF_MODEL = "BAAI/bge-small-en-v1.5"
+DEFAULT_MODEL = "BAAI/bge-small-en-v1.5"
+DEFAULT_HF_MODEL = DEFAULT_MODEL
 HF_ROUTER = "https://router.huggingface.co/hf-inference/models/{model}/pipeline/feature-extraction"
 
 
@@ -35,7 +42,69 @@ class Embedder(Protocol):
     def embed(self, texts: list[str]) -> list[list[float]]: ...
 
 
-class HuggingFaceEmbedder:
+class CachedEmbedder:
+    """Shared Redis cache in front of a provider's `_embed_batch`."""
+
+    name: str
+    dimension: int
+    batch_size: int = 32
+
+    def _embed_batch(self, texts: list[str]) -> list[list[float]]:
+        raise NotImplementedError
+
+    def embed(self, texts: list[str]) -> list[list[float]]:
+        from ..cloud import cache
+
+        keys = [
+            "emb:" + hashlib.sha256(f"{self.name}\n{t}".encode()).hexdigest() for t in texts
+        ]
+        vectors: list[list[float] | None] = cache.mget_json(keys)
+        misses = [i for i, v in enumerate(vectors) if v is None]
+        stats["texts"] += len(texts)
+        stats["cache_hits"] += len(texts) - len(misses)
+
+        fresh: dict[str, list[float]] = {}
+        for start in range(0, len(misses), self.batch_size):
+            batch = misses[start : start + self.batch_size]
+            stats["calls"] += 1
+            for i, vec in zip(batch, self._embed_batch([texts[i] for i in batch])):
+                vec = [round(float(x), 6) for x in vec]
+                vectors[i] = vec
+                fresh[keys[i]] = vec
+        cache.mset_json(fresh, ttl_seconds=30 * 24 * 3600)
+        return vectors  # type: ignore[return-value]
+
+
+class FastEmbedEmbedder(CachedEmbedder):
+    """bge-small-en-v1.5 via ONNX Runtime, inside the function process."""
+
+    _model = None  # one loaded model per warm function instance
+
+    def __init__(self, model: str | None = None):
+        self.name = model or os.getenv("EMBEDDING_MODEL", DEFAULT_MODEL)
+        self.dimension = int(os.getenv("EMBEDDING_DIM", "384"))
+        self.provider = "fastembed"
+
+    def _load(self):
+        cls = type(self)
+        if cls._model is None:
+            from fastembed import TextEmbedding
+
+            # /tmp is the only writable path on Vercel; the model is cached
+            # there for the lifetime of the warm instance.
+            cache_dir = os.getenv(
+                "FASTEMBED_CACHE_DIR", os.path.join(tempfile.gettempdir(), "fastembed")
+            )
+            cls._model = TextEmbedding(model_name=self.name, cache_dir=cache_dir)
+        return cls._model
+
+    def _embed_batch(self, texts: list[str]) -> list[list[float]]:
+        return [v.tolist() for v in self._load().embed(texts, batch_size=self.batch_size)]
+
+
+class HuggingFaceEmbedder(CachedEmbedder):
+    """Hugging Face Inference API."""
+
     def __init__(self, model: str | None = None, token: str | None = None, batch_size: int = 32):
         self.name = model or os.getenv("HF_EMBEDDING_MODEL", DEFAULT_HF_MODEL)
         self.token = token or hf_token()
@@ -44,6 +113,7 @@ class HuggingFaceEmbedder:
         self.url = os.getenv("HF_EMBEDDING_URL") or HF_ROUTER.format(model=self.name)
         self.dimension = int(os.getenv("EMBEDDING_DIM", "384"))
         self.batch_size = batch_size
+        self.provider = "huggingface"
 
     def _post(self, batch: list[str]) -> list[list[float]]:
         for attempt in range(5):
@@ -61,28 +131,8 @@ class HuggingFaceEmbedder:
             return resp.json()
         raise RuntimeError("unreachable")
 
-    def embed(self, texts: list[str]) -> list[list[float]]:
-        """Embed texts, serving repeats from the shared Redis cache."""
-        from ..cloud import cache
-
-        keys = [
-            "emb:" + hashlib.sha256(f"{self.name}\n{t}".encode()).hexdigest() for t in texts
-        ]
-        vectors: list[list[float] | None] = cache.mget_json(keys)
-        misses = [i for i, v in enumerate(vectors) if v is None]
-        stats["texts"] += len(texts)
-        stats["cache_hits"] += len(texts) - len(misses)
-
-        fresh: dict[str, list[float]] = {}
-        for start in range(0, len(misses), self.batch_size):
-            batch = misses[start : start + self.batch_size]
-            stats["calls"] += 1
-            for i, vec in zip(batch, self._post([texts[i] for i in batch])):
-                vec = [round(float(x), 6) for x in vec]
-                vectors[i] = vec
-                fresh[keys[i]] = vec
-        cache.mset_json(fresh, ttl_seconds=30 * 24 * 3600)
-        return vectors  # type: ignore[return-value]
+    def _embed_batch(self, texts: list[str]) -> list[list[float]]:
+        return self._post(texts)
 
 
 class HashEmbedder:
@@ -91,6 +141,7 @@ class HashEmbedder:
     def __init__(self, dimension: int = 384):
         self.dimension = dimension
         self.name = "hash"
+        self.provider = "hash"
 
     def embed(self, texts: list[str]) -> list[list[float]]:
         out = []
@@ -112,8 +163,14 @@ def reset_stats() -> None:
     stats.update(texts=0, cache_hits=0, calls=0)
 
 
+def provider_name() -> str:
+    return os.getenv("EMBEDDING_PROVIDER", "fastembed").lower()
+
+
 def get_embedder() -> Embedder:
-    provider = os.getenv("EMBEDDING_PROVIDER", "huggingface").lower()
+    provider = provider_name()
     if provider == "hash":
         return HashEmbedder(int(os.getenv("EMBEDDING_DIM", "384")))
-    return HuggingFaceEmbedder()
+    if provider == "huggingface":
+        return HuggingFaceEmbedder()
+    return FastEmbedEmbedder()

@@ -28,7 +28,7 @@ from fastapi.responses import FileResponse, JSONResponse  # noqa: E402
 from pydantic import BaseModel, Field  # noqa: E402
 
 from src.cloud import blob, cache, db, queue  # noqa: E402
-from src.knowledge.embeddings import hf_token  # noqa: E402
+from src.knowledge.embeddings import hf_token, provider_name  # noqa: E402
 from src.llm import get_model  # noqa: E402
 
 load_dotenv()
@@ -120,6 +120,15 @@ def require_db() -> None:
     db.ensure_schema()
 
 
+def embeddings_status() -> str:
+    provider = provider_name()
+    if provider == "huggingface":
+        return "configured" if hf_token() else "not_configured"
+    if provider == "hash":
+        return "test-only (hash)"
+    return "configured"  # fastembed: in-function model, no key needed
+
+
 def qdrant_ping() -> bool:
     try:
         from qdrant_client import QdrantClient
@@ -192,7 +201,7 @@ def health():
         "queue": "configured" if queue.is_configured() else "not_configured (inline mode)",
         "vector_db": qdrant_ping() if os.getenv("QDRANT_URL") else "not_configured",
         "llm": "configured" if (os.getenv("GROQ_API_KEY") or os.getenv("GROQ_KEY")) else "not_configured",
-        "embeddings": "configured" if hf_token() else "not_configured",
+        "embeddings": embeddings_status(),
         "auth": "configured" if os.getenv("APP_API_KEY") else "open (APP_API_KEY not set)",
     }
     healthy = all(v is not False for v in checks.values())
@@ -313,6 +322,7 @@ def process_run(run_id: str, request_id: str) -> str:
             llm_tokens=llm.stats["tokens"],
             vectors_upserted=result["summary"].get("chunks_added_to_knowledge", 0),
             knowledge_base_chunks=result["summary"].get("knowledge_base_chunks", 0),
+            embeddings_provider=provider_name(),
             worker_region=os.getenv("VERCEL_REGION", "local"),
             attempt=run.get("attempts", 1),
         )
