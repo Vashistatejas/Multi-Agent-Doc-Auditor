@@ -37,7 +37,7 @@ flowchart LR
     A -- 4. publish job --> Q[[Upstash QStash<br/>queue]]
     Q -- 5. signed callback, retries --> W[/api/worker/]
     W -- download --> B
-    W -- embeddings --> H[Hugging Face<br/>bge-small-en-v1.5]
+    W -- embeddings --> H[bge-small-en-v1.5<br/>fastembed, in-function]
     W -- vectors --> V[(Qdrant Cloud<br/>vector DB)]
     W -- agents --> G[Groq<br/>gpt-oss-120b]
     W -- cache --> R[(Upstash Redis)]
@@ -54,10 +54,10 @@ flowchart LR
 | **Direct-to-bucket uploads** | The browser gets a short-lived, type- and size-restricted token and uploads straight to Blob, so files never pass through a function (avoids the 4.5 MB body limit). |
 | **Managed relational database** | **Neon Postgres** stores documents, analysis runs, findings, per-agent token/latency metrics, and an append-only `reviews` audit log. Schema is code in `migrations/`. |
 | **Managed vector database** | **Qdrant Cloud** holds chunk embeddings with payload indexes for metadata filtering (as in the project report). |
-| **Provider abstraction** | LLM calls go through `src/llm.py` (Groq via an OpenAI-compatible API); embeddings through `src/knowledge/embeddings.py`. Changing provider is a config change. |
+| **Provider abstraction** | LLM calls go through `src/llm.py` (Groq via an OpenAI-compatible API); embeddings through `src/knowledge/embeddings.py`, which can run the model in-function (fastembed, default) or call the Hugging Face Inference API (`EMBEDDING_PROVIDER=huggingface`). Changing provider is a config change. |
 | **Event-driven, asynchronous processing** | Uploads return `202 Accepted`; **QStash** delivers the job to `/api/worker` with automatic retries and backoff. |
 | **Idempotency** | Deterministic Qdrant point IDs, content-hashed document IDs, queue deduplication by run ID, and a worker that skips completed runs. |
-| **Caching** | **Upstash Redis** caches both embeddings (by text hash, 30 days) and LLM verdicts (by prompt hash, 7 days). Re-audits and repeated searches skip the Hugging Face and Groq calls; hit rates appear in each run's cloud trace. |
+| **Caching** | **Upstash Redis** caches both embeddings (by text hash, 30 days) and LLM verdicts (by prompt hash, 7 days). Re-audits and repeated searches skip embedding and Groq calls; hit rates appear in each run's cloud trace. |
 | **Rate limiting & cost control** | Per-IP limits on write/search/chat endpoints. Candidate passage pairs are ranked by similarity and only the top `MAX_CONFLICT_PAIRS` go to the LLM, with low reasoning effort, to stay within Groq's tokens-per-minute quota. |
 | **Graceful degradation** | Cache and rate limiter fail open; without QStash the API analyses inline; the CLI runs fully local with embedded Qdrant. |
 | **Security** | API key on write endpoints, signed queue callbacks (HMAC JWT, key rotation via current/next keys), SSRF guard on blob downloads, security headers, no secrets in git. |
@@ -85,10 +85,10 @@ flowchart LR
 
 ### Deploying to Vercel
 
-1. Create the accounts and keys: [Groq](https://console.groq.com/keys), [Hugging Face token](https://huggingface.co/settings/tokens), a free [Qdrant Cloud](https://cloud.qdrant.io) cluster.
+1. Create the accounts and keys: [Groq](https://console.groq.com/keys) and a free [Qdrant Cloud](https://cloud.qdrant.io) cluster. Embeddings run in-function, so no embeddings key is needed.
 2. Import the GitHub repo in Vercel.
 3. In the project's **Storage** tab add **Blob**, **Neon** (Postgres) and **Upstash** (Redis + QStash). These set `BLOB_READ_WRITE_TOKEN`, `DATABASE_URL`, `KV_REST_API_*` and `QSTASH_*`.
-4. Add the remaining environment variables from `.env.example`: `GROQ_API_KEY`, `HF_TOKEN`, `QDRANT_URL`, `QDRANT_API_KEY`, `APP_API_KEY`, `PUBLIC_BASE_URL`.
+4. Add the remaining environment variables from `.env.example`: `GROQ_API_KEY`, `QDRANT_URL`, `QDRANT_API_KEY`, `APP_API_KEY`, `PUBLIC_BASE_URL`.
 5. Deploy. The database tables are created automatically on first use.
 6. Open the site, enter the access key, and upload a document. Contradictions inside the document are reported straight away; later uploads are also compared against everything audited before (try `test_docs/policy_docs/policy_v1.html` then `policy_v2.html`).
 
@@ -107,7 +107,7 @@ flowchart LR
 | Package | Description |
 |---------|-------------|
 | [Groq](https://console.groq.com/docs) | `openai/gpt-oss-120b` for conflict analysis and agent reasoning (JSON mode, tool calling) |
-| [Hugging Face Inference](https://huggingface.co/BAAI/bge-small-en-v1.5) | `BAAI/bge-small-en-v1.5` sentence embeddings (Groq has no embeddings API) |
+| [fastembed](https://github.com/qdrant/fastembed) | Runs `BAAI/bge-small-en-v1.5` on ONNX Runtime inside the worker (Groq has no embeddings API); no key needed |
 
 ### Vector Database
 
@@ -151,7 +151,7 @@ flowchart LR
 ### Prerequisites
 
 - Python 3.10 or later
-- Groq API key and Hugging Face token (cloud services are optional for local CLI use)
+- Groq API key (cloud services are optional for local CLI use)
 
 ### Setup
 
@@ -179,7 +179,7 @@ pip install -r requirements-dev.txt
 
 ```bash
 cp .env.example .env
-# Edit .env: GROQ_API_KEY and HF_TOKEN are enough for the CLI
+# Edit .env: GROQ_API_KEY is enough for the CLI
 ```
 
 ## Usage
@@ -375,7 +375,7 @@ flowchart TB
     end
 
     subgraph OpenAI["☁️ Model APIs"]
-        EMB_API["Hugging Face<br/>(bge-small-en-v1.5)"]
+        EMB_API["fastembed<br/>(bge-small-en-v1.5)"]
         CHAT_API["Groq<br/>(gpt-oss-120b)"]
     end
 
@@ -488,7 +488,7 @@ conflict-duplication-detector/
 │   │       └── inconsistency_agent.py  # 📋 Inconsistency Agent mixin
 │   ├── knowledge/
 │   │   ├── document_loader.py          # DOCX, PDF, HTML parsing
-│   │   ├── embeddings.py               # Hugging Face / offline embedders
+│   │   ├── embeddings.py               # fastembed / HF API / offline embedders
 │   │   └── vector_store.py             # Qdrant integration
 │   ├── cloud/                          # blob, db, cache, queue clients
 │   ├── llm.py                          # Groq client factory + cached JSON completions
@@ -519,8 +519,8 @@ Environment variables (`.env` locally, project settings on Vercel). See `.env.ex
 |----------|-------------|---------|
 | `GROQ_API_KEY` | Groq API key | Required |
 | `GROQ_MODEL` | Chat model | `openai/gpt-oss-120b` |
-| `HF_TOKEN` | Hugging Face token for embeddings | Required |
-| `HF_EMBEDDING_MODEL` | Embedding model | `BAAI/bge-small-en-v1.5` |
+| `EMBEDDING_PROVIDER` | `fastembed` (in-function) or `huggingface` (API) | `fastembed` |
+| `HF_TOKEN` | Only for `EMBEDDING_PROVIDER=huggingface` | optional |
 | `QDRANT_URL` / `QDRANT_API_KEY` | Qdrant Cloud cluster | local `./qdrant_local` |
 | `DATABASE_URL` | Neon Postgres connection string | web app only |
 | `BLOB_READ_WRITE_TOKEN` | Vercel Blob store token | web app only |

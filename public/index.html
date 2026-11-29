@@ -414,7 +414,7 @@ function renderTrace(run) {
     ['#2f5bd3', 'B', 'Vercel Blob', 'File uploaded from the browser with a client token', uploadMs != null ? ms(uploadMs) : 'direct upload'],
     ['#00c98d', 'Q', 'Upstash QStash', 'Job delivered to the serverless worker (signed)', `${ms(t.queue_wait_ms)} wait`],
     ['#2f5bd3', 'B', 'Vercel Blob', `Worker downloaded ${(t.file_bytes / 1024).toFixed(0)} KB into /tmp`, ms(t.blob_download_ms)],
-    ['#ff9d00', 'E', t.embeddings_provider === 'huggingface' ? 'Hugging Face' : 'Embeddings · bge-small', `${t.embeddings_texts} texts · ${t.embeddings_api_calls} batches ${t.embeddings_provider === 'huggingface' ? 'via API' : 'in-function (ONNX)'}`, `<span class="${embHit ? 'hit' : ''}">${embHit}% cache hits</span>`],
+    ['#ff9d00', 'E', t.embeddings_provider === 'huggingface' ? 'Hugging Face' : 'Embeddings · bge-small', `${t.embeddings_texts} texts · ${t.embeddings_api_calls} batches ${t.embeddings_provider === 'huggingface' ? 'via API' : 'in-function (ONNX)'}`, t.embeddings_texts ? `<span class="${embHit ? 'hit' : ''}">${embHit}% cache hits</span>` : '<span class="hit">reused stored vectors</span>'],
     ['#dc382d', 'R', 'Upstash Redis', `Embedding + LLM cache · ${t.embeddings_cache_hits + t.llm_cache_hits} hits`, 'rate limits'],
     ['#dc244c', 'V', 'Qdrant Cloud', `${t.vectors_upserted} vectors upserted · ${t.knowledge_base_chunks} in knowledge base`, 'similarity search'],
     ['#f55036', 'G', 'Groq', `${t.llm_calls} LLM calls · ${t.llm_cache_hits} served from cache`, `${(t.llm_tokens || 0).toLocaleString()} tokens`],
