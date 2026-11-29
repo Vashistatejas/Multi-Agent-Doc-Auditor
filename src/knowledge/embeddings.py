@@ -23,6 +23,11 @@ DEFAULT_HF_MODEL = "BAAI/bge-small-en-v1.5"
 HF_ROUTER = "https://router.huggingface.co/hf-inference/models/{model}/pipeline/feature-extraction"
 
 
+def hf_token() -> str | None:
+    """HF_TOKEN, or the HF_KEY / HUGGINGFACE_API_KEY aliases."""
+    return os.getenv("HF_TOKEN") or os.getenv("HF_KEY") or os.getenv("HUGGINGFACE_API_KEY")
+
+
 class Embedder(Protocol):
     dimension: int
     name: str
@@ -33,7 +38,7 @@ class Embedder(Protocol):
 class HuggingFaceEmbedder:
     def __init__(self, model: str | None = None, token: str | None = None, batch_size: int = 32):
         self.name = model or os.getenv("HF_EMBEDDING_MODEL", DEFAULT_HF_MODEL)
-        self.token = token or os.getenv("HF_TOKEN")
+        self.token = token or hf_token()
         if not self.token:
             raise ValueError("HF_TOKEN is required for Hugging Face embeddings.")
         self.url = os.getenv("HF_EMBEDDING_URL") or HF_ROUTER.format(model=self.name)

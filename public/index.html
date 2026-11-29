@@ -225,7 +225,7 @@ async function api(path, opts = {}) {
 }
 
 /* ---------------- health ---------------- */
-const LABELS = { database: 'Postgres', cache: 'Redis', blob: 'Blob', queue: 'QStash', vector_db: 'Qdrant', llm: 'Groq', embeddings: 'Embeddings' };
+const LABELS = { auth: 'Access key', database: 'Postgres', cache: 'Redis', blob: 'Blob', queue: 'QStash', vector_db: 'Qdrant', llm: 'Groq', embeddings: 'Embeddings' };
 async function loadHealth() {
   try {
     const h = await (await fetch('/api/health')).json();

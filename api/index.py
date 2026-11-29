@@ -28,6 +28,7 @@ from fastapi.responses import FileResponse, JSONResponse  # noqa: E402
 from pydantic import BaseModel, Field  # noqa: E402
 
 from src.cloud import blob, cache, db, queue  # noqa: E402
+from src.knowledge.embeddings import hf_token  # noqa: E402
 from src.llm import get_model  # noqa: E402
 
 load_dotenv()
@@ -190,8 +191,9 @@ def health():
         "blob": "configured" if blob.is_configured() else "not_configured",
         "queue": "configured" if queue.is_configured() else "not_configured (inline mode)",
         "vector_db": qdrant_ping() if os.getenv("QDRANT_URL") else "not_configured",
-        "llm": "configured" if os.getenv("GROQ_API_KEY") else "not_configured",
-        "embeddings": "configured" if os.getenv("HF_TOKEN") else "not_configured",
+        "llm": "configured" if (os.getenv("GROQ_API_KEY") or os.getenv("GROQ_KEY")) else "not_configured",
+        "embeddings": "configured" if hf_token() else "not_configured",
+        "auth": "configured" if os.getenv("APP_API_KEY") else "open (APP_API_KEY not set)",
     }
     healthy = all(v is not False for v in checks.values())
     return JSONResponse(

@@ -139,3 +139,14 @@ def test_empty_summaries_are_json_serialisable():
     json.dumps(DuplicationDetector(vector_store=vs).get_duplication_summary([]))
     json.dumps(ConflictDetector(vector_store=vs, client=fake, model="m").get_conflict_summary([]))
     json.dumps(InconsistencyDetector(vector_store=vs, client=fake, model="m").get_inconsistency_summary([]))
+
+
+def test_key_aliases(monkeypatch):
+    from src.knowledge.embeddings import hf_token
+
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.setenv("GROQ_KEY", "gsk_alias")
+    assert llm.get_api_key() == "gsk_alias"
+    monkeypatch.delenv("HF_TOKEN", raising=False)
+    monkeypatch.setenv("HF_KEY", "hf_alias")
+    assert hf_token() == "hf_alias"

@@ -30,7 +30,8 @@ def get_base_url() -> str:
 
 
 def get_api_key(api_key: Optional[str] = None) -> str:
-    key = api_key or os.getenv("GROQ_API_KEY")
+    # GROQ_KEY accepted as an alias for GROQ_API_KEY.
+    key = api_key or os.getenv("GROQ_API_KEY") or os.getenv("GROQ_KEY")
     if not key:
         raise ValueError(
             "Groq API key is required. Set the GROQ_API_KEY environment variable."
